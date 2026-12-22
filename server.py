@@ -56,7 +56,8 @@ class Handler(BaseHTTPRequestHandler):
         )
         msg += get_ip_geo(ip)
 
-        # Telegramga yuborish
+        # Telegramga yuborish (javobni ham saqlaymiz — log uchun)
+        tg_status = "?"
         try:
             data = json.dumps({"chat_id": CHAT_ID, "text": msg}).encode()
             req = urllib.request.Request(
@@ -64,10 +65,11 @@ class Handler(BaseHTTPRequestHandler):
                 data=data,
                 headers={"Content-Type": "application/json"},
             )
-            urllib.request.urlopen(req, timeout=6).read()
-            print("Telegram: OK ->", msg.replace("\n", " | "))
+            resp = json.loads(urllib.request.urlopen(req, timeout=8).read())
+            tg_status = "OK" if resp.get("ok") else f"ERROR: {resp}"
         except Exception as e:
-            print("Telegram xato:", e)
+            tg_status = f"EXCEPTION: {e}"
+        print(f"Telegram: {tg_status} | chat_id={CHAT_ID} | token_bosh={TOKEN[:12]}...")
 
         # 1x1 GIF qaytarish
         self.send_response(200)
