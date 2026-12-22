@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: tracker
+    runtime: python
+    plan: free
+    buildCommand: ""
+    startCommand: python3 server.py
+    envVars:
+      - key: TG_TOKEN
+        value: 9146516665:AAFx6i529rsdHNow20Dqf1CK-kyR6ZetGJw
+      - key: TG_CHAT_ID
+        value: "9155041388"
+      - key: PORT
+        value: "10000"

@@ -1,0 +1,1 @@
+# Python standart kutubxonalari yetarli — server.py dependencies'siz ishlaydi
