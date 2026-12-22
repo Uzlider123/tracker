@@ -21,6 +21,9 @@ GIF = bytes.fromhex(
 
 UZT = timezone(timedelta(hours=5))
 
+# Oxirgi Telegram yuborish natijasi (debug uchun)
+LAST_TG_RESULT = "hali yuborilmagan"
+
 
 def get_ip_geo(ip):
     """IP bo'yicha joylashuv (bepul API, kalitsiz)."""
@@ -35,9 +38,14 @@ def get_ip_geo(ip):
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
-        # Debug endpoint: env holatini ko'rsatish
+        # Debug endpoint: env holatini va oxirgi Telegram natijasini ko'rsatish
         if u.path == "/api/debug":
-            info = f"TOKEN_boshi={TOKEN[:15]}...\nCHAT_ID={CHAT_ID}\nPORT={os.environ.get('PORT')}"
+            info = (
+                f"TOKEN_boshi={TOKEN[:15]}...\n"
+                f"CHAT_ID={CHAT_ID}\n"
+                f"PORT={os.environ.get('PORT')}\n"
+                f"Oxirgi_TG_natija={LAST_TG_RESULT}\n"
+            )
             self.send_response(200)
             self.send_header("Content-Type", "text/plain; charset=utf-8")
             self.end_headers()
@@ -77,6 +85,8 @@ class Handler(BaseHTTPRequestHandler):
             tg_status = "OK" if resp.get("ok") else f"ERROR: {resp}"
         except Exception as e:
             tg_status = f"EXCEPTION: {e}"
+        global LAST_TG_RESULT
+        LAST_TG_RESULT = tg_status
         print(f"Telegram: {tg_status} | chat_id={CHAT_ID} | token_bosh={TOKEN[:12]}...")
 
         # 1x1 GIF qaytarish
