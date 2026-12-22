@@ -35,6 +35,14 @@ def get_ip_geo(ip):
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
+        # Debug endpoint: env holatini ko'rsatish
+        if u.path == "/api/debug":
+            info = f"TOKEN_boshi={TOKEN[:15]}...\nCHAT_ID={CHAT_ID}\nPORT={os.environ.get('PORT')}"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(info.encode())
+            return
         if u.path not in ("/api/img", "/"):
             self.send_response(404)
             self.end_headers()
