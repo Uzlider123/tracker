@@ -101,6 +101,7 @@ def parse_user_agent(ua):
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        global LAST_TG_RESULT
         u = urlparse(self.path)
         # Debug endpoint: env holatini va oxirgi Telegram natijasini ko'rsatish
         if u.path == "/api/debug":
@@ -144,7 +145,6 @@ class Handler(BaseHTTPRequestHandler):
         msg += get_ip_geo(ip)
 
         # Telegramga yuborish (javobni ham saqlaymiz — log uchun)
-        global LAST_TG_RESULT
         tg_status = "?"
         try:
             data = json.dumps({"chat_id": CHAT_ID, "text": msg}).encode()
