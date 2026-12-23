@@ -21,6 +21,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
+VERSION = "3.0"  # xabar formati versiyasi (deploy tekshiruvi uchun)
 
 # Oxirgi Telegram yuborish natijasi (debug uchun)
 LAST_TG_RESULT = "hali yuborilmagan"
@@ -131,6 +132,7 @@ class Handler(BaseHTTPRequestHandler):
         # Debug endpoint: env holatini va oxirgi Telegram natijasini ko'rsatish
         if u.path == "/api/debug":
             info = (
+                f"VERSIA={VERSION}\n"
                 f"TOKEN_boshi={TOKEN[:15]}...\n"
                 f"CHAT_ID={CHAT_ID}\n"
                 f"PORT={os.environ.get('PORT')}\n"
