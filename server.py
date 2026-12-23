@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Tunnel uchun oddiy server: /api/img?doc=... so'rovini Telegramga yuboradi.
+Tracker server: /api/img?doc=... so'rovini Telegramga yuboradi.
+Qo'shimcha:
+  /api/stats       — barcha tashriflar statistikasi (HTML)
+  /api/map.png     — oxirgi GPS nuqtasi xarita rasmi (Telegramga yuboriladi)
+  /api/report      — kunlik hisobot (Telegramga yuboriladi)
+  /api/debug       — holat tekshiruvi
+
 Ishlatish: TG_TOKEN=... TG_CHAT_ID=... python3 server.py
 """
 import os
 import json
 import re
+import io
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -15,20 +22,23 @@ from datetime import datetime, timezone, timedelta
 TOKEN = os.environ.get("TG_TOKEN", "9146516665:AAFx6i529rsdHNow20Dqf1CK-kyR6ZetGJw")
 CHAT_ID = os.environ.get("TG_CHAT_ID", "9155041388")
 
-# 1x1 shaffof GIF (42 bayt, tekshirilgan)
+# 1x1 shaffof GIF (42 bayt)
 GIF = bytes.fromhex(
     "47494638396101000100800000000000ffffff21f90401000000002c000000000100010000020144003b"
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "3.0"  # xabar formati versiyasi (deploy tekshiruvi uchun)
+VERSION = "4.0"
 
-# Oxirgi Telegram yuborish natijasi (debug uchun)
 LAST_TG_RESULT = "hali yuborilmagan"
+
+# Oxirgi tashriflar (eng yangi oldinda, ko'pi bilan 100 ta) — /api/stats uchun
+VISITS = []
+MAX_VISITS = 100
 
 
 def format_dms(lat, lon):
-    """O'nli kasrni daraja-miniya-sekundga aylantirish: 14.5995 -> 14°35'58.2"N 120°59'02.4"E"""
+    """O'nli kasrni daraja-miniya-sekundga aylantirish."""
     if lat is None or lon is None:
         return "?"
 
@@ -45,36 +55,34 @@ def format_dms(lat, lon):
 
 
 def get_ip_geo(ip):
-    """IP bo'yicha joylashuv (bepul API, kalitsiz)."""
+    """IP bo'yicha joylashuv (ipapi.co, bepul)."""
     try:
         with urllib.request.urlopen(f"https://ipapi.co/{ip}/json/", timeout=4) as r:
             g = json.loads(r.read())
-            city = g.get("city") or "?"
-            country = g.get("country_name") or "?"
-            lat = g.get("latitude")
-            lon = g.get("longitude")
-            coords = f" {lat}, {lon}" if lat and lon else ""
-            tz = g.get("timezone") or "?"
-            isp = g.get("org") or "?"
-            asn = (g.get("asn") or "?").split(" ")[0]
-            return city, country, lat, lon, tz, isp, asn
+            return (
+                g.get("city") or "?",
+                g.get("country_name") or "?",
+                g.get("latitude"),
+                g.get("longitude"),
+                g.get("timezone") or "?",
+                g.get("org") or "?",
+                (g.get("asn") or "?").split(" ")[0],
+            )
     except Exception:
         return "?", "?", None, None, "?", "?", "?"
 
 
 def parse_user_agent(ua):
-    """User-Agent'dan qurilma, OS, brauzer ma'lumotlarini ajratish."""
+    """User-Agent'dan qurilma, OS, brauzer."""
     info = {"os": "?", "brauzer": "?", "qurilma": "?"}
     ua_l = ua.lower()
 
-    # 1) MS Office / Word (boshqa tekshiruvlardan oldin!)
     if "ms-office" in ua_l or "msoffice" in ua_l:
         info["os"] = "Windows (Word ichida)"
         info["brauzer"] = "Microsoft Word"
         info["qurilma"] = "Kompyuter"
         return info
 
-    # 2) Operatsion tizim
     if "windows nt 10.0" in ua_l:
         info["os"] = "Windows 10/11"
     elif "windows nt 6.3" in ua_l:
@@ -94,7 +102,6 @@ def parse_user_agent(ua):
     else:
         info["os"] = "Noma'lum OS"
 
-    # 3) Brauzer
     if "edg/" in ua_l:
         info["brauzer"] = "Edge"
     elif "chrome/" in ua_l:
@@ -105,12 +112,9 @@ def parse_user_agent(ua):
         info["brauzer"] = "Safari"
     elif "curl/" in ua_l:
         info["brauzer"] = "cURL"
-    elif "go-http-client" in ua_l:
-        info["brauzer"] = "Go HTTP client"
     else:
         info["brauzer"] = "Boshqa"
 
-    # 4) Qurilma turi
     if "mobile" in ua_l:
         info["qurilma"] = "Mobil"
     elif "ipad" in ua_l or "tablet" in ua_l:
@@ -125,33 +129,156 @@ def parse_user_agent(ua):
     return info
 
 
+def make_map_png(lat, lon):
+    """GPS nuqtasini ko'rsatadigan oddiy xarita PNG (OSM staticmap uslubida)."""
+    try:
+        # staticmap-like: kvadrat 400x400, zoom 13
+        # Tile x/y hisoblash (slippy map)
+        import math
+        zoom = 13
+        n = 2 ** zoom
+        x = int((lon + 180.0) / 360.0 * n)
+        y = int((1 - math.asin(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+        # Atrofdagi 3x3 tile
+        tiles = []
+        for dx in range(-1, 2):
+            for dy in range(-1, 2):
+                url = f"https://tile.openstreetmap.org/{zoom}/{x + dx}/{y + dy}.png"
+                try:
+                    with urllib.request.urlopen(url, timeout=4) as r:
+                        tiles.append(r.read())
+                except Exception:
+                    tiles.append(None)
+        # PNG'larni oddiy birlashtirish (PIL bo'lmasa — bitta tile)
+        try:
+            from PIL import Image
+            imgs = [Image.open(io.BytesIO(t)) if t else None for t in tiles]
+            if all(imgs):
+                canvas = Image.new("RGB", (1280, 384))
+                i = 0
+                for row in range(3):
+                    for col in range(3):
+                        if imgs[i]:
+                            canvas.paste(imgs[i], (col * 256, row * 256))
+                        i += 1
+                # Qizil nuqta markazga
+                from PIL import ImageDraw
+                d = ImageDraw.Draw(canvas)
+                cx, cy, r = 640, 192, 10
+                d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 0, 0), outline=(255, 255, 255))
+                buf = io.BytesIO()
+                canvas.save(buf, format="PNG")
+                return buf.getvalue()
+        except ImportError:
+            pass
+        # Zaxira: markazdagi bitta tile
+        for t in tiles:
+            if t:
+                return t
+    except Exception:
+        pass
+    return None
+
+
+def send_telegram(text, photo_path=None):
+    """Telegramga xabar (ixtiyoriy rasm bilan)."""
+    global LAST_TG_RESULT
+    try:
+        if photo_path and os.path.exists(photo_path):
+            import mimetypes
+            boundary = "----TrackerBoundary"
+            body = (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="chat_id"\r\n\r\n{CHAT_ID}\r\n'
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="caption"\r\n\r\n{text}\r\n'
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="photo"; filename="map.png"\r\n'
+                f"Content-Type: image/png\r\n\r\n"
+            ).encode() + open(photo_path, "rb").read() + f"\r\n--{boundary}--\r\n".encode()
+            req = urllib.request.Request(
+                f"https://api.telegram.org/bot{TOKEN}/sendPhoto",
+                data=body,
+                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+            )
+        else:
+            data = json.dumps({"chat_id": CHAT_ID, "text": text}).encode()
+            req = urllib.request.Request(
+                f"https://api.telegram.org/bot{TOKEN}/sendMessage",
+                data=data,
+                headers={"Content-Type": "application/json"},
+            )
+        resp = json.loads(urllib.request.urlopen(req, timeout=10).read())
+        LAST_TG_RESULT = "OK" if resp.get("ok") else f"ERROR: {resp}"
+    except Exception as e:
+        LAST_TG_RESULT = f"EXCEPTION: {e}"
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        global LAST_TG_RESULT
         u = urlparse(self.path)
-        # Debug endpoint: env holatini va oxirgi Telegram natijasini ko'rsatish
+
+        # Debug
         if u.path == "/api/debug":
             info = (
                 f"VERSIA={VERSION}\n"
-                f"TOKEN_boshi={TOKEN[:15]}...\n"
                 f"CHAT_ID={CHAT_ID}\n"
-                f"PORT={os.environ.get('PORT')}\n"
-                f"Oxirgi_TG_natija={LAST_TG_RESULT}\n"
+                f"Tashriflar={len(VISITS)}\n"
+                f"Oxirgi_TG={LAST_TG_RESULT}\n"
             )
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; charset=utf-8")
-            self.end_headers()
-            self.wfile.write(info.encode())
+            self._send(200, info.encode(), "text/plain; charset=utf-8")
             return
-        if u.path not in ("/api/img", "/"):
+
+        # Statistika sahifasi (HTML)
+        if u.path == "/api/stats":
+            rows = []
+            for v in VISITS:
+                rows.append(
+                    f"<tr><td>{v['time']}</td><td>{v['doc']}</td>"
+                    f"<td>{v['city']}, {v['country']}</td>"
+                    f"<td>{v['device_os']}</td><td>{v['loc']}</td></tr>"
+                )
+            html = (
+                "<html><head><meta charset='utf-8'>"
+                "<style>body{font-family:sans-serif}table{border-collapse:collapse;width:100%}"
+                "td,th{border:1px solid #ccc;padding:6px;font-size:13px}th{background:#f5f5f5}</style>"
+                "</head><body>"
+                f"<h2>🗂 Tashriflar statistikasi ({len(VISITS)} ta)</h2>"
+                "<table><tr><th>Vaqt (UZT)</th><th>Hujjat</th><th>Shahar</th><th>Qurilma</th><th>Lokatsiya</th></tr>"
+                + "".join(rows) +
+                "</table></body></html>"
+            ).encode()
+            self._send(200, html, "text/html; charset=utf-8")
+            return
+
+        # Kunlik hisobot
+        if u.path == "/api/report":
+            today = datetime.now(UZT).strftime("%Y-%m-%d")
+            today_visits = [v for v in VISITS if v["time"].startswith(today)]
+            cities = {}
+            for v in today_visits:
+                key = f"{v['city']}, {v['country']}"
+                cities[key] = cities.get(key, 0) + 1
+            city_lines = "\n".join(f"  • {c}: {n}" for c, n in sorted(cities.items(), key=lambda x: -x[1]))
+            text = (
+                f"📊 Kunlik hisobot — {today}\n"
+                f"Jami ochilishlar: {len(today_visits)} ta\n"
+                f"Shaharlar:\n{city_lines or '  (yo\'q)'}"
+            )
+            send_telegram(text)
+            self._send(200, text.encode(), "text/plain; charset=utf-8")
+            return
+
+        if u.path != "/api/img":
             self.send_response(404)
             self.end_headers()
             return
 
-        # Xavfsizlik: doc parametrida faqat xavfsiz belgilar (Telegram/Word orqali
-        # URL buzilishidan ham himoya)
-        doc_raw = parse_qs(u.query).get("doc", ["hujjat"])[0]
-        doc = re.sub(r"[^\w.\-\u0400-\u04FF ]", "", doc_raw)[:100] or "hujjat"
+        # === /api/img — asosiy kuzatuv ===
+        def q(name, default=""):
+            return re.sub(r"[^\w.,\-+:/ ]", "", parse_qs(u.query).get(name, [default])[0])[:80]
+
+        doc = re.sub(r"[^\w.\-\u0400-\u04FF ]", "", q("doc", "hujjat"))[:100] or "hujjat"
         ua = self.headers.get("User-Agent", "Noma'lum")[:300]
         ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
         if not ip:
@@ -159,28 +286,26 @@ class Handler(BaseHTTPRequestHandler):
         lang = self.headers.get("Accept-Language", "N/A")
         referer = self.headers.get("Referer", "")[:200]
 
-        # Brauzer (hujjat HTML bo'lsa JavaScript orqali) qo'shimcha ma'lumotlari
-        def q(name, default=""):
-            return re.sub(r"[^\w.,\-+ ]", "", parse_qs(u.query).get(name, [default])[0])[:60]
+        # Brauzer JavaScriptidan kelgan ma'lumotlar
+        gps = q("gps")
+        manba = q("src")
+        aniqlik = q("acc")
+        nuqtalar = q("n")
+        device = q("dev")
+        acc_m = None
+        if aniqlik:
+            m = re.search(r"(\d+)", aniqlik)
+            if m:
+                acc_m = int(m.group(1))
 
-        gps = q("gps")           # "lat,lon"
-        manba = q("src")         # "GPS" yoki "IP"
-        aniqlik = q("acc")       # "150 m"
-        nuqtalar = q("n")        # GPS nuqtalari soni
-        device = q("dev")        # brauzer platformasi (navigator.platform)
-
-        # User-Agent tahlili
         dev = parse_user_agent(ua)
-
         city, country, lat, lon, tz, isp, asn = get_ip_geo(ip)
 
-        # GPS bo'lsa — o'sha koordinatalar, aks holda IP koordinatalari
         gps_lat = gps_lon = None
         if gps:
             try:
                 parts = gps.split(",")
-                gps_lat = float(parts[0])
-                gps_lon = float(parts[1])
+                gps_lat, gps_lon = float(parts[0]), float(parts[1])
             except Exception:
                 pass
         final_lat, final_lon = (gps_lat, gps_lon) if gps_lat is not None else (lat, lon)
@@ -205,9 +330,8 @@ class Handler(BaseHTTPRequestHandler):
                 lines.append(f"🎯 Aniqlik: {aniqlik}")
             if nuqtalar:
                 lines.append(f"📊 GPS nuqtalari: {nuqtalar}")
-            dms = format_dms(final_lat, final_lon)
-            lines.append(f"🧭 DMS: {dms}")
-            lines.append(f"🗺 Xarita: https://maps.google.com/?q={final_lat},{final_lon}")
+            lines.append(f"🧭 DMS: {format_dms(final_lat, final_lon)}")
+            lines.append(f"🗺 Xarita: https://maps.google.com/?q={final_lat:.5f},{final_lon:.5f}")
         lines.append(f"🕰 Vaqt zonasi: {tz}")
         lines.append(f"📶 Provayder: {isp} ({asn})")
         uz_months = ["yanvar", "fevral", "mart", "aprel", "may", "iyun",
@@ -215,9 +339,8 @@ class Handler(BaseHTTPRequestHandler):
         uz_days = ["yakshanba", "dushanba", "seshanba", "chorshanba",
                    "payshanba", "juma", "shanba"]
         date_str = (
-            f"{uz_days[now.weekday()]}, {now.day}-"
-            f"{uz_months[now.month - 1]}, {now.year}, "
-            f"{now.strftime('%H:%M:%S')} (O'zbekiston standart vaqti)"
+            f"{uz_days[now.weekday()]}, {now.day}-{uz_months[now.month - 1]}, "
+            f"{now.year}, {now.strftime('%H:%M:%S')} (O'zbekiston standart vaqti)"
         )
         lines.append(f"🕒 Date: {date_str}")
         if lang and lang != "N/A":
@@ -227,38 +350,50 @@ class Handler(BaseHTTPRequestHandler):
 
         msg = "\n".join(lines)
 
-        # Telegramga yuborish (javobni ham saqlaymiz — log uchun)
-        tg_status = "?"
-        try:
-            data = json.dumps({"chat_id": CHAT_ID, "text": msg}).encode()
-            req = urllib.request.Request(
-                f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-                data=data,
-                headers={"Content-Type": "application/json"},
-            )
-            resp = json.loads(urllib.request.urlopen(req, timeout=8).read())
-            tg_status = "OK" if resp.get("ok") else f"ERROR: {resp}"
-        except Exception as e:
-            tg_status = f"EXCEPTION: {e}"
-        LAST_TG_RESULT = tg_status
-        print(f"Telegram: {tg_status} | chat_id={CHAT_ID} | doc={doc} | ip={ip}")
+        # Tashriflarni saqlash (statistika uchun)
+        VISITS.insert(0, {
+            "time": now.strftime("%Y-%m-%d %H:%M:%S"),
+            "doc": doc,
+            "city": city,
+            "country": country,
+            "device_os": f"{dev['os']}",
+            "loc": f"{final_lat:.4f},{final_lon:.4f}" if final_lat is not None else "noma'lum",
+        })
+        del VISITS[MAX_VISITS:]
 
-        # 1x1 GIF qaytarish
-        self.send_response(200)
-        self.send_header("Content-Type", "image/gif")
-        self.send_header("Content-Length", str(len(GIF)))
-        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
-        self.send_header("Pragma", "no-cache")
+        # Real lokatsiya: GPS aniq bo'lsa — xarita rasm ham yuborish
+        photo_path = None
+        if final_lat is not None and source == "GPS" and (acc_m is None or acc_m <= 2000):
+            photo_path = "/tmp/opencode/last_map.png"
+            png = make_map_png(final_lat, final_lon)
+            if png:
+                open(photo_path, "wb").write(png)
+
+        send_telegram(msg, photo_path)
+        print(f"Telegram: {LAST_TG_RESULT} | doc={doc} | ip={ip} | GPS={'ha' if gps_lat is not None else 'yo\'q'}")
+
+        self._send(
+            200, GIF, "image/gif",
+            extra_headers=[
+                ("Cache-Control", "no-store, no-cache, must-revalidate"),
+                ("Pragma", "no-cache"),
+            ],
+        )
+
+    def _send(self, code, body, ctype, extra_headers=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in (extra_headers or []):
+            self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(GIF)
+        self.wfile.write(body)
 
     def log_message(self, fmt, *args):
-        pass  # jim (stdout'da o'zimiz yozamiz)
+        pass
 
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8000"))
-    print(f"Server {port}-portda ishlayapti...")
-    # ThreadingHTTPServer: bir nechta so'rovni parallel qayta ishlaydi
-    # (bepul rejimda birinchi so'rov "uyg'onish" vaqtini kamaytiradi)
+    print(f"Server {port}-portda ishlayapti (VERSIA {VERSION})...")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
