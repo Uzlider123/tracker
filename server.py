@@ -55,12 +55,15 @@ def parse_user_agent(ua):
     info = {"os": "?", "brauzer": "?", "qurilma": "?"}
     ua_l = ua.lower()
 
-    # Operatsion tizim (Word'da "Mozilla/4.0 (compatible; ms-office)" keladi —
-    # uni maxsus qayta ishlash kerak)
-    if "ms-office" in ua_l or "msoffice" in ua_l or "word" in ua_l:
-        info["os"] = "Microsoft Word ichida"
-        info["brauzer"] = "MS Office"
-    elif "windows nt 10.0" in ua_l:
+    # 1) MS Office / Word (boshqa tekshiruvlardan oldin!)
+    if "ms-office" in ua_l or "msoffice" in ua_l:
+        info["os"] = "Windows (Word ichida)"
+        info["brauzer"] = "Microsoft Word"
+        info["qurilma"] = "Kompyuter"
+        return info
+
+    # 2) Operatsion tizim
+    if "windows nt 10.0" in ua_l:
         info["os"] = "Windows 10/11"
     elif "windows nt 6.3" in ua_l:
         info["os"] = "Windows 8.1"
@@ -76,30 +79,36 @@ def parse_user_agent(ua):
         info["os"] = "macOS"
     elif "linux" in ua_l:
         info["os"] = "Linux"
+    else:
+        info["os"] = "Noma'lum OS"
 
-    # Brauzer
+    # 3) Brauzer
     if "edg/" in ua_l:
         info["brauzer"] = "Edge"
-    elif "chrome/" in ua_l and "edg/" not in ua_l:
+    elif "chrome/" in ua_l:
         info["brauzer"] = "Chrome"
     elif "firefox/" in ua_l:
         info["brauzer"] = "Firefox"
-    elif "safari/" in ua_l and "chrome/" not in ua_l:
+    elif "safari/" in ua_l:
         info["brauzer"] = "Safari"
-    elif "ms-office" in ua_l or "msoffice" in ua_l:
-        info["brauzer"] = "Microsoft Office (Word)"
     elif "curl/" in ua_l:
         info["brauzer"] = "cURL"
     elif "go-http-client" in ua_l:
         info["brauzer"] = "Go HTTP client"
+    else:
+        info["brauzer"] = "Boshqa"
 
-    # Qurilma turi
+    # 4) Qurilma turi
     if "mobile" in ua_l:
         info["qurilma"] = "Mobil"
     elif "ipad" in ua_l or "tablet" in ua_l:
         info["qurilma"] = "Planshet"
-    elif "windows" in ua_l or "mac os x" in ua_l or "linux" in ua_l:
+    elif "windows" in ua_l or "mac os x" in ua_l or "macintosh" in ua_l:
         info["qurilma"] = "Kompyuter"
+    elif "linux" in ua_l:
+        info["qurilma"] = "Kompyuter (Linux)"
+    else:
+        info["qurilma"] = "Noma'lum"
 
     return info
 
