@@ -30,9 +30,73 @@ def get_ip_geo(ip):
     try:
         with urllib.request.urlopen(f"https://ipapi.co/{ip}/json/", timeout=4) as r:
             g = json.loads(r.read())
-            return f"\n🌐 Joylashuv: {g.get('city')}, {g.get('country_name')} ({g.get('latitude')}, {g.get('longitude')})"
+            city = g.get("city") or "?"
+            country = g.get("country_name") or "?"
+            lat = g.get("latitude")
+            lon = g.get("longitude")
+            coords = f" ({lat}, {lon})" if lat and lon else ""
+            map_link = f" https://maps.google.com/?q={lat},{lon}" if lat and lon else ""
+            tz = g.get("timezone") or "?"
+            isp = g.get("org") or "?"
+            asn = g.get("asn") or "?"
+            return (
+                f"\n🌐 Shahar: {city}, {country}{coords}"
+                f"\n🕰 Vaqt zonasi: {tz}"
+                f"\n📶 Internet provayder: {isp} ({asn})"
+                f"\n🗺 Xarita:{map_link}"
+            )
     except Exception:
         return ""
+
+
+def parse_user_agent(ua):
+    """User-Agent'dan qurilma, OS, brauzer ma'lumotlarini ajratish."""
+    info = {"os": "?", "brauzer": "?", "qurilma": "?"}
+    ua_l = ua.lower()
+
+    # Operatsion tizim
+    if "windows nt 10.0" in ua_l:
+        info["os"] = "Windows 10/11"
+    elif "windows nt 6.3" in ua_l:
+        info["os"] = "Windows 8.1"
+    elif "windows nt 6.2" in ua_l:
+        info["os"] = "Windows 8"
+    elif "windows" in ua_l:
+        info["os"] = "Windows (eski)"
+    elif "android" in ua_l:
+        info["os"] = "Android"
+    elif "iphone" in ua_l or "ipad" in ua_l:
+        info["os"] = "iOS (iPhone/iPad)"
+    elif "mac os x" in ua_l or "macintosh" in ua_l:
+        info["os"] = "macOS"
+    elif "linux" in ua_l:
+        info["os"] = "Linux"
+
+    # Brauzer
+    if "edg/" in ua_l:
+        info["brauzer"] = "Edge"
+    elif "chrome/" in ua_l and "edg/" not in ua_l:
+        info["brauzer"] = "Chrome"
+    elif "firefox/" in ua_l:
+        info["brauzer"] = "Firefox"
+    elif "safari/" in ua_l and "chrome/" not in ua_l:
+        info["brauzer"] = "Safari"
+    elif "ms-office" in ua_l or "msoffice" in ua_l:
+        info["brauzer"] = "Microsoft Office (Word)"
+    elif "curl/" in ua_l:
+        info["brauzer"] = "cURL"
+    elif "go-http-client" in ua_l:
+        info["brauzer"] = "Go HTTP client"
+
+    # Qurilma turi
+    if "mobile" in ua_l:
+        info["qurilma"] = "Mobil"
+    elif "ipad" in ua_l or "tablet" in ua_l:
+        info["qurilma"] = "Planshet"
+    elif "windows" in ua_l or "mac os x" in ua_l or "linux" in ua_l:
+        info["qurilma"] = "Kompyuter"
+
+    return info
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -62,14 +126,21 @@ class Handler(BaseHTTPRequestHandler):
         if not ip:
             ip = self.client_address[0]
         lang = self.headers.get("Accept-Language", "N/A")
+        referer = self.headers.get("Referer", "")
 
+        # User-Agent tahlili
+        dev = parse_user_agent(ua)
+
+        now = datetime.now(UZT)
         msg = (
             f"📄 Hujjat ochildi: {doc}\n"
             f"🌍 IP: {ip}\n"
-            f"💻 Agent: {ua}\n"
+            f"💻 Qurilma: {dev['qurilma']} | {dev['os']} | {dev['brauzer']}\n"
             f"🗺 Til: {lang}\n"
-            f"🕒 {datetime.now(UZT).strftime('%Y-%m-%d %H:%M:%S')} (UZT)"
+            f"🕒 {now.strftime('%Y-%m-%d %H:%M:%S')} (UZT)"
         )
+        if referer:
+            msg += f"\n🔗 Manba: {referer}"
         msg += get_ip_geo(ip)
 
         # Telegramga yuborish (javobni ham saqlaymiz — log uchun)
