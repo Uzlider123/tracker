@@ -14,6 +14,7 @@ import os
 import json
 import re
 import io
+import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -361,16 +362,28 @@ class Handler(BaseHTTPRequestHandler):
         })
         del VISITS[MAX_VISITS:]
 
-        # Real lokatsiya: GPS aniq bo'lsa — xarita rasm ham yuborish
-        photo_path = None
-        if final_lat is not None and source == "GPS" and (acc_m is None or acc_m <= 2000):
-            photo_path = "/tmp/opencode/last_map.png"
-            png = make_map_png(final_lat, final_lon)
-            if png:
-                open(photo_path, "wb").write(png)
+        # Asosiy xabar — tez yuborish (fayl kutmaslik uchun)
+        want_map = (
+            final_lat is not None
+            and source == "GPS"
+            and (acc_m is None or acc_m <= 2000)
+        )
 
-        send_telegram(msg, photo_path)
-        print(f"Telegram: {LAST_TG_RESULT} | doc={doc} | ip={ip} | GPS={'ha' if gps_lat is not None else 'yo\'q'}")
+        def send_async(text, with_map):
+            try:
+                if with_map:
+                    png = make_map_png(final_lat, final_lon)
+                    p = "/tmp/opencode/last_map.png"
+                    if png:
+                        open(p, "wb").write(png)
+                        send_telegram(text, p)
+                        return
+                send_telegram(text)
+            except Exception:
+                pass
+
+        threading.Thread(target=send_async, args=(msg, want_map), daemon=True).start()
+        print(f"Telegram: yuborilmoqda | doc={doc} | ip={ip} | GPS={'ha' if gps_lat is not None else 'yo\'q'}")
 
         self._send(
             200, GIF, "image/gif",
