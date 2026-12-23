@@ -26,6 +26,23 @@ UZT = timezone(timedelta(hours=5))
 LAST_TG_RESULT = "hali yuborilmagan"
 
 
+def format_dms(lat, lon):
+    """O'nli kasrni daraja-miniya-sekundga aylantirish: 14.5995 -> 14°35'58.2"N 120°59'02.4"E"""
+    if lat is None or lon is None:
+        return "?"
+
+    def dms(v, is_lat):
+        hemi = ("N", "S") if is_lat else ("E", "W")
+        idx = 0 if v >= 0 else 1
+        v = abs(v)
+        d = int(v)
+        m_f = (v - d) * 60
+        m = int(m_f)
+        s = (m_f - m) * 60
+        return f"{d}\u00b0{m:02d}'{s:04.1f}\"{hemi[idx]}"
+    return f"{dms(lat, True)} {dms(lon, False)}"
+
+
 def get_ip_geo(ip):
     """IP bo'yicha joylashuv (bepul API, kalitsiz)."""
     try:
@@ -35,19 +52,13 @@ def get_ip_geo(ip):
             country = g.get("country_name") or "?"
             lat = g.get("latitude")
             lon = g.get("longitude")
-            coords = f" ({lat}, {lon})" if lat and lon else ""
-            map_link = f" https://maps.google.com/?q={lat},{lon}" if lat and lon else ""
+            coords = f" {lat}, {lon}" if lat and lon else ""
             tz = g.get("timezone") or "?"
             isp = g.get("org") or "?"
-            asn = g.get("asn") or "?"
-            return (
-                f"\n🌐 Shahar: {city}, {country}{coords}"
-                f"\n🕰 Vaqt zonasi: {tz}"
-                f"\n📶 Internet provayder: {isp} ({asn})"
-                f"\n🗺 Xarita:{map_link}"
-            )
+            asn = (g.get("asn") or "?").split(" ")[0]
+            return city, country, lat, lon, tz, isp, asn
     except Exception:
-        return ""
+        return "?", "?", None, None, "?", "?", "?"
 
 
 def parse_user_agent(ua):
@@ -146,20 +157,73 @@ class Handler(BaseHTTPRequestHandler):
         lang = self.headers.get("Accept-Language", "N/A")
         referer = self.headers.get("Referer", "")[:200]
 
+        # Brauzer (hujjat HTML bo'lsa JavaScript orqali) qo'shimcha ma'lumotlari
+        def q(name, default=""):
+            return re.sub(r"[^\w.,\-+ ]", "", parse_qs(u.query).get(name, [default])[0])[:60]
+
+        gps = q("gps")           # "lat,lon"
+        manba = q("src")         # "GPS" yoki "IP"
+        aniqlik = q("acc")       # "150 m"
+        nuqtalar = q("n")        # GPS nuqtalari soni
+        device = q("dev")        # brauzer platformasi (navigator.platform)
+
         # User-Agent tahlili
         dev = parse_user_agent(ua)
 
+        city, country, lat, lon, tz, isp, asn = get_ip_geo(ip)
+
+        # GPS bo'lsa — o'sha koordinatalar, aks holda IP koordinatalari
+        gps_lat = gps_lon = None
+        if gps:
+            try:
+                parts = gps.split(",")
+                gps_lat = float(parts[0])
+                gps_lon = float(parts[1])
+            except Exception:
+                pass
+        final_lat, final_lon = (gps_lat, gps_lon) if gps_lat is not None else (lat, lon)
+        source = manba if manba else ("GPS" if gps_lat is not None else "IP")
+
         now = datetime.now(UZT)
-        msg = (
-            f"📄 Hujjat ochildi: {doc}\n"
-            f"🌍 IP: {ip}\n"
-            f"💻 Qurilma: {dev['qurilma']} | {dev['os']} | {dev['brauzer']}\n"
-            f"🗺 Til: {lang}\n"
-            f"🕒 {now.strftime('%Y-%m-%d %H:%M:%S')} (UZT)"
+        lines = [
+            f"📱 Device: {device}" if device else "📱 Device: noma'lum",
+            f"📄 Hujjat: {doc}",
+            f"💻 Brauzer/OS: {dev['brauzer']} | {dev['os']} | {dev['qurilma']}",
+            f"🖥 User-Agent: {ua[:120]}",
+            f"🌍 Public IP: {ip}",
+        ]
+        if city != "?":
+            lines.append(f"🌐 IP lokatsiya: {city}, {country}")
+            if lat is not None:
+                lines.append(f"🌐 IP koordinatalar: {lat}, {lon}")
+        if final_lat is not None:
+            lines.append(f"📍 GPS: {final_lat:.5f}, {final_lon:.5f}")
+            lines.append(f"📡 Manba: {source}")
+            if aniqlik:
+                lines.append(f"🎯 Aniqlik: {aniqlik}")
+            if nuqtalar:
+                lines.append(f"📊 GPS nuqtalari: {nuqtalar}")
+            dms = format_dms(final_lat, final_lon)
+            lines.append(f"🧭 DMS: {dms}")
+            lines.append(f"🗺 Xarita: https://maps.google.com/?q={final_lat},{final_lon}")
+        lines.append(f"🕰 Vaqt zonasi: {tz}")
+        lines.append(f"📶 Provayder: {isp} ({asn})")
+        uz_months = ["yanvar", "fevral", "mart", "aprel", "may", "iyun",
+                     "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"]
+        uz_days = ["yakshanba", "dushanba", "seshanba", "chorshanba",
+                   "payshanba", "juma", "shanba"]
+        date_str = (
+            f"{uz_days[now.weekday()]}, {now.day}-"
+            f"{uz_months[now.month - 1]}, {now.year}, "
+            f"{now.strftime('%H:%M:%S')} (O'zbekiston standart vaqti)"
         )
+        lines.append(f"🕒 Date: {date_str}")
+        if lang and lang != "N/A":
+            lines.append(f"🗺 Til: {lang}")
         if referer:
-            msg += f"\n🔗 Manba: {referer}"
-        msg += get_ip_geo(ip)
+            lines.append(f"🔗 Manba: {referer}")
+
+        msg = "\n".join(lines)
 
         # Telegramga yuborish (javobni ham saqlaymiz — log uchun)
         tg_status = "?"

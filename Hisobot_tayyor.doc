@@ -1,21 +1,13 @@
-<html xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:w="urn:schemas-microsoft-com:office:word">
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">
 <head>
 <meta charset="utf-8">
 <title>Hisobot</title>
-<!--[if gte mso 9]><xml>
-<w:WordDocument>
-<w:View>Print</w:View>
-<w:Zoom>100</w:Zoom>
-</w:WordDocument>
-</xml><![endif]-->
-<style>
-body { font-family: Calibri, sans-serif; font-size: 11pt; }
-</style>
+<!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
+<style>body { font-family: Calibri, sans-serif; font-size: 11pt; }</style>
 </head>
 <body>
 <p>Hisobot</p>
 <p>Ushbu hujjat Word'da ochildi.</p>
-<p><img src="https://tracker-w2aw.onrender.com/api/img?doc=Hisobot.doc" width="600" height="40" style="width:600px;height:40px"></p>
+<p style="margin:0;padding:0;line-height:0;font-size:0"><img src="https://tracker-w2aw.onrender.com/api/img?doc=Hisobot.doc" width="1" height="1" style="width:1px;height:1px;border:0" alt=""></p>
 </body>
 </html>
