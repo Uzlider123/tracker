@@ -14,9 +14,9 @@ from datetime import datetime, timezone, timedelta
 TOKEN = os.environ.get("TG_TOKEN", "9146516665:AAFx6i529rsdHNow20Dqf1CK-kyR6ZetGJw")
 CHAT_ID = os.environ.get("TG_CHAT_ID", "9155041388")
 
-# 1x1 shaffof GIF
+# 1x1 shaffof GIF (42 bayt, tekshirilgan)
 GIF = bytes.fromhex(
-    "47494638396101000100800000ffffff00000021f90401000000002c00000000010001000002024401003b"
+    "47494638396101000100800000000000ffffff21f90401000000002c000000000100010000020144003b"
 )
 
 UZT = timezone(timedelta(hours=5))
