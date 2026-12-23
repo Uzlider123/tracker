@@ -144,6 +144,7 @@ class Handler(BaseHTTPRequestHandler):
         msg += get_ip_geo(ip)
 
         # Telegramga yuborish (javobni ham saqlaymiz — log uchun)
+        global LAST_TG_RESULT
         tg_status = "?"
         try:
             data = json.dumps({"chat_id": CHAT_ID, "text": msg}).encode()
@@ -156,7 +157,6 @@ class Handler(BaseHTTPRequestHandler):
             tg_status = "OK" if resp.get("ok") else f"ERROR: {resp}"
         except Exception as e:
             tg_status = f"EXCEPTION: {e}"
-        global LAST_TG_RESULT
         LAST_TG_RESULT = tg_status
         print(f"Telegram: {tg_status} | chat_id={CHAT_ID} | token_bosh={TOKEN[:12]}...")
 
