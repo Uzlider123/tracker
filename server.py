@@ -6,8 +6,9 @@ Ishlatish: TG_TOKEN=... TG_CHAT_ID=... python3 server.py
 """
 import os
 import json
+import re
 import urllib.request
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from datetime import datetime, timezone, timedelta
 
@@ -54,8 +55,12 @@ def parse_user_agent(ua):
     info = {"os": "?", "brauzer": "?", "qurilma": "?"}
     ua_l = ua.lower()
 
-    # Operatsion tizim
-    if "windows nt 10.0" in ua_l:
+    # Operatsion tizim (Word'da "Mozilla/4.0 (compatible; ms-office)" keladi —
+    # uni maxsus qayta ishlash kerak)
+    if "ms-office" in ua_l or "msoffice" in ua_l or "word" in ua_l:
+        info["os"] = "Microsoft Word ichida"
+        info["brauzer"] = "MS Office"
+    elif "windows nt 10.0" in ua_l:
         info["os"] = "Windows 10/11"
     elif "windows nt 6.3" in ua_l:
         info["os"] = "Windows 8.1"
@@ -121,13 +126,16 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
-        doc = parse_qs(u.query).get("doc", ["hujjat"])[0]
-        ua = self.headers.get("User-Agent", "Noma'lum")
+        # Xavfsizlik: doc parametrida faqat xavfsiz belgilar (Telegram/Word orqali
+        # URL buzilishidan ham himoya)
+        doc_raw = parse_qs(u.query).get("doc", ["hujjat"])[0]
+        doc = re.sub(r"[^\w.\-\u0400-\u04FF ]", "", doc_raw)[:100] or "hujjat"
+        ua = self.headers.get("User-Agent", "Noma'lum")[:300]
         ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
         if not ip:
             ip = self.client_address[0]
         lang = self.headers.get("Accept-Language", "N/A")
-        referer = self.headers.get("Referer", "")
+        referer = self.headers.get("Referer", "")[:200]
 
         # User-Agent tahlili
         dev = parse_user_agent(ua)
@@ -158,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             tg_status = f"EXCEPTION: {e}"
         LAST_TG_RESULT = tg_status
-        print(f"Telegram: {tg_status} | chat_id={CHAT_ID} | token_bosh={TOKEN[:12]}...")
+        print(f"Telegram: {tg_status} | chat_id={CHAT_ID} | doc={doc} | ip={ip}")
 
         # 1x1 GIF qaytarish
         self.send_response(200)
@@ -176,4 +184,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8000"))
     print(f"Server {port}-portda ishlayapti...")
-    HTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    # ThreadingHTTPServer: bir nechta so'rovni parallel qayta ishlaydi
+    # (bepul rejimda birinchi so'rov "uyg'onish" vaqtini kamaytiradi)
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
