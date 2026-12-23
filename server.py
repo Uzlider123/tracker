@@ -56,21 +56,56 @@ def format_dms(lat, lon):
 
 
 def get_ip_geo(ip):
-    """IP bo'yicha joylashuv (ipapi.co, bepul)."""
+    """IP bo'yicha joylashuv — bir nechta API (zaxira bilan)."""
+    # 1) ipapi.co
     try:
-        with urllib.request.urlopen(f"https://ipapi.co/{ip}/json/", timeout=4) as r:
+        with urllib.request.urlopen(f"https://ipapi.co/{ip}/json/", timeout=5) as r:
             g = json.loads(r.read())
-            return (
-                g.get("city") or "?",
-                g.get("country_name") or "?",
-                g.get("latitude"),
-                g.get("longitude"),
-                g.get("timezone") or "?",
-                g.get("org") or "?",
-                (g.get("asn") or "?").split(" ")[0],
-            )
+            if g.get("city") or g.get("timezone"):
+                return (
+                    g.get("city") or "?",
+                    g.get("country_name") or "?",
+                    g.get("latitude"),
+                    g.get("longitude"),
+                    g.get("timezone") or "?",
+                    g.get("org") or "?",
+                    (g.get("asn") or "?").split(" ")[0],
+                )
     except Exception:
-        return "?", "?", None, None, "?", "?", "?"
+        pass
+    # 2) Zaxira: ip-api.com
+    try:
+        with urllib.request.urlopen(f"http://ip-api.com/json/{ip}?fields=status,city,country,lat,lon,tz,isp,as", timeout=5) as r:
+            g = json.loads(r.read())
+            if g.get("status") == "success":
+                return (
+                    g.get("city") or "?",
+                    g.get("country") or "?",
+                    g.get("lat"),
+                    g.get("lon"),
+                    g.get("tz") or "?",
+                    g.get("isp") or "?",
+                    (g.get("as") or "?").split(" ")[0],
+                )
+    except Exception:
+        pass
+    # 3) Zaxira: ipwho.is
+    try:
+        with urllib.request.urlopen(f"https://ipwho.is/{ip}", timeout=5) as r:
+            g = json.loads(r.read())
+            if g.get("success"):
+                return (
+                    g.get("city") or "?",
+                    g.get("country_code") or "?",
+                    g.get("latitude"),
+                    g.get("longitude"),
+                    g.get("timezone", {}).get("id") or "?",
+                    g.get("connection", {}).get("isp") or "?",
+                    (g.get("connection", {}).get("asn") or "?"),
+                )
+    except Exception:
+        pass
+    return "?", "?", None, None, "?", "?", "?"
 
 
 def parse_user_agent(ua):
