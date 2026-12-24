@@ -526,10 +526,24 @@ class Handler(BaseHTTPRequestHandler):
             global LAST_TG_RESULT
             try:
                 if with_map:
-                    png = make_map_png(final_lat, final_lon)
-                    p = "/tmp/opencode/last_map.png"
+                    try:
+                        png = make_map_png(final_lat, final_lon)
+                    except Exception:
+                        png = None
                     if png:
-                        open(p, "wb").write(png)
+                        # Yozish uchun papkani avval yaratish (Render'da /tmp/opencode yo'q!)
+                        for d in ("/tmp/opencode", "/tmp"):
+                            try:
+                                os.makedirs(d, exist_ok=True)
+                                break
+                            except Exception:
+                                continue
+                        try:
+                            p = "/tmp/opencode/last_map.png"
+                            open(p, "wb").write(png)
+                        except Exception:
+                            p = "/tmp/last_map.png"
+                            open(p, "wb").write(png)
                         send_telegram(text, p)
                         return
                 send_telegram(text)
