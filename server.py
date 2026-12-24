@@ -358,14 +358,18 @@ class Handler(BaseHTTPRequestHandler):
         if city != "?":
             lines.append(f"🌐 IP lokatsiya: {city}, {country}")
             if lat is not None:
-                lines.append(f"🌐 IP koordinatalar: {lat}, {lon}")
+                lines.append(f"🌐 IP koordinatalari: {lat}, {lon}")
         if final_lat is not None:
-            lines.append(f"📍 GPS: {final_lat:.5f}, {final_lon:.5f}")
-            lines.append(f"📡 Manba: {source}")
-            if aniqlik:
-                lines.append(f"🎯 Aniqlik: {aniqlik}")
-            if nuqtalar:
-                lines.append(f"📊 GPS nuqtalari: {nuqtalar}")
+            if source == "GPS":
+                lines.append(f"📍 Joylashuv: {final_lat:.5f}, {final_lon:.5f}")
+                lines.append(f"📡 Manba: GPS (qurilma)")
+                if aniqlik:
+                    lines.append(f"🎯 Aniqlik: {aniqlik}")
+                if nuqtalar:
+                    lines.append(f"📊 GPS nuqtalari: {nuqtalar}")
+            else:
+                lines.append(f"📍 Joylashuv: {final_lat:.5f}, {final_lon:.5f}")
+                lines.append(f"📡 Manba: IP (IP-manzildan hisoblandi)")
             lines.append(f"🧭 DMS: {format_dms(final_lat, final_lon)}")
             lines.append(f"🗺 Xarita: https://maps.google.com/?q={final_lat:.5f},{final_lon:.5f}")
         lines.append(f"🕰 Vaqt zonasi: {tz}")
