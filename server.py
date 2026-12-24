@@ -483,7 +483,7 @@ class Handler(BaseHTTPRequestHandler):
         if vpn_reasons:
             vpn_line = "🛡 VPN: ISHLATILGAN ⚠️ (" + "; ".join(vpn_reasons) + ")"
         else:
-            vpn_line = "🛡 VPN: ishlatilmagan ✅"
+            vpn_line = None
 
         gps_lat = gps_lon = None
         if gps:
@@ -505,8 +505,9 @@ class Handler(BaseHTTPRequestHandler):
             f"🖥 User-Agent: {ua[:120]}",
             f"🌍 Public IP: {ip}" + (f" (PTR: {ptr})" if ptr else ""),
             f"🔌 Port: foydalanuvchi qurilmasi ({cliport}) → server:10000",
-            vpn_line,
         ]
+        if vpn_line:
+            lines.append(vpn_line)
         # WebRTC orqali topilgan haqiqiy IP (VPN'dan mustaqil, eng aniq manba)
         if real_ip:
             lines.append(f"🔒 Haqiqiy IP (WebRTC, VPN'dan mustaqil): {real_ip}")
