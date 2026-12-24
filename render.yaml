@@ -7,8 +7,8 @@ services:
     startCommand: python3 server.py
     envVars:
       - key: TG_TOKEN
-        value: 9146516665:AAFx6i529rsdHNow20Dqf1CK-kyR6ZetGJw
+        value: ""
       - key: TG_CHAT_ID
-        value: "9155041388"
+        value: ""
       - key: PORT
         value: "10000"

@@ -20,8 +20,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 from datetime import datetime, timezone, timedelta
 
-TOKEN = os.environ.get("TG_TOKEN", "9146516665:AAFx6i529rsdHNow20Dqf1CK-kyR6ZetGJw")
-CHAT_ID = os.environ.get("TG_CHAT_ID", "9155041388")
+# Token va chat_id faqat muhit o'zgaruvchilari orqali (Render dashboard'da o'rnatilgan)
+TOKEN = os.environ.get("TG_TOKEN", "")
+CHAT_ID = os.environ.get("TG_CHAT_ID", "")
 
 # 1x1 shaffof GIF (42 bayt)
 GIF = bytes.fromhex(
