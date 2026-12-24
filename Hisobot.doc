@@ -6,7 +6,7 @@
 <title>Yillik hisobot</title>
 <!--[if gte mso 9]><xml><w:WordDocument><w:View>Print</w:View><w:Zoom>100</w:Zoom></w:WordDocument></xml><![endif]-->
 <style>
-  body { font-family: Calibri, "Segoe UI", sans-serif; font-size: 11pt; color: #222; max-width: 720px; margin: 24px auto; }
+  body { font-family: "Times New Roman", Times, serif; font-size: 11pt; color: #222; max-width: 720px; margin: 24px auto; }
   h1 { color: #1a3e6e; font-size: 26pt; text-align: center; border-bottom: 2px solid #1a3e6e; padding-bottom: 8px; }
   .sub { color: #666; text-align: center; font-size: 11pt; margin-bottom: 20px; }
   h2 { color: #1a3e6e; font-size: 15pt; margin-top: 22px; }
