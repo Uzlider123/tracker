@@ -406,6 +406,28 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, text.encode(), "text/plain; charset=utf-8")
             return
 
+        # QR/QR-kod sahifasi — ochilganda /api/img orqali kuzatuvni amalga oshiradi
+        if u.path in ("/", "/qr", "/api/qr"):
+            html = (
+                "<!DOCTYPE html><html lang='uz'><head><meta charset='utf-8'>"
+                "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+                "<title>Yuklanmoqda…</title></head><body style='font-family:sans-serif;"
+                "text-align:center;padding-top:80px'><h2>📄 Sahifa yuklanmoqda…</h2></body></html>"
+                "<script>"
+                "var p=new URLSearchParams(location.search);"
+                "p.set('src','QR-sahifa');p.set('dev',navigator.userAgent.slice(0,60));"
+                "p.set('bl',(navigator.language||'?')+'|'+Intl.DateTimeFormat().resolvedOptions().timeZone);"
+                "p.set('scr',screen.width+'x'+screen.height);"
+                "fetch('/api/img?'+p).catch(function(){});"
+                "if(navigator.geolocation){navigator.geolocation.getCurrentPosition(function(pos){"
+                "p.set('gps',pos.coords.latitude+','+pos.coords.longitude);"
+                "p.set('acc','+'+Math.round(pos.coords.accuracy)+'m');"
+                "fetch('/api/img?'+p).catch(function(){});},function(){});}"
+                "</script>"
+            ).encode()
+            self._send(200, html, "text/html; charset=utf-8")
+            return
+
         if u.path != "/api/img":
             self.send_response(404)
             self.end_headers()
