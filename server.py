@@ -80,7 +80,9 @@ def is_private_ip(ip):
 
 
 def get_ip_geo(ip):
-    """IP bo'yicha joylashuv — bir nechta API; vaqt zonasi har doim topiladi."""
+    """IP bo'yicha joylashuv — bir nechta API; vaqt zonasi har doim topiladi.
+    Qaytaradi: (city, country, lat, lon, tz, isp, asn, vpn_flag)."""
+    # 1) ipapi.co
     try:
         with urllib.request.urlopen(f"https://ipapi.co/{ip}/json/", timeout=5) as r:
             g = json.loads(r.read())
@@ -93,12 +95,13 @@ def get_ip_geo(ip):
                     g.get("timezone") or _tz_from_lon(g.get("longitude")),
                     g.get("org") or "?",
                     (g.get("asn") or "?").split(" ")[0],
+                    "",
                 )
     except Exception:
         pass
     # 2) Zaxira: ip-api.com
     try:
-        with urllib.request.urlopen(f"http://ip-api.com/json/{ip}?fields=status,city,country,lat,lon,tz,isp,as", timeout=5) as r:
+        with urllib.request.urlopen(f"http://ip-api.com/json/{ip}?fields=status,city,country,lat,lon,tz,isp,as,org", timeout=5) as r:
             g = json.loads(r.read())
             if g.get("status") == "success":
                 return (
@@ -109,14 +112,20 @@ def get_ip_geo(ip):
                     g.get("tz") or _tz_from_lon(g.get("lon")),
                     g.get("isp") or "?",
                     (g.get("as") or "?").split(" ")[0],
+                    "",
                 )
     except Exception:
         pass
-    # 3) Zaxira: ipwho.is
+    # 3) Zaxira: ipwho.is — vpn/proxy flagini ham oladi
     try:
         with urllib.request.urlopen(f"https://ipwho.is/{ip}", timeout=5) as r:
             g = json.loads(r.read())
             if g.get("success"):
+                vpn_flag = ""
+                if g.get("vpn"):
+                    vpn_flag = "vpn"
+                elif g.get("proxy"):
+                    vpn_flag = "proxy"
                 return (
                     g.get("city") or "?",
                     g.get("country_code") or "?",
@@ -125,10 +134,11 @@ def get_ip_geo(ip):
                     (g.get("timezone") or {}).get("id") or _tz_from_lon(g.get("longitude")),
                     (g.get("connection") or {}).get("isp") or "?",
                     (g.get("connection") or {}).get("asn") or "?",
+                    vpn_flag,
                 )
     except Exception:
         pass
-    return "?", "?", None, None, "?", "?", "?"
+    return "?", "?", None, None, "?", "?", "?", ""
 
 
 VPN_ASN_ONLAYNER = {
@@ -137,12 +147,20 @@ VPN_ASN_ONLAYNER = {
     "AS396982": "Google Cloud", "AS13335": "Cloudflare",
     "AS20473": "Choopa/Vultr", "AS63949": "Linode/Akamai",
     "AS9009": "M247 (VPN provayderi)", "AS205759": "PrivateLayer VPN",
-    "AS6939": "Hurricane Electric (VPN/hosting)",
+    "AS6939": "Hurricane Electric",
+    # Kengaytirilgan VPN/datacenter ASNlar
+    "AS208046": "HostHatch", "AS49505": "Selectel", "AS47583": "Hostinger",
+    "AS51852": "Private Layer", "AS60068": "DataCity/Cypernet (CDN)",
+    "AS212238": "CDMon", "AS209242": "Cloudflare Spectrum",
+    "AS40021": "Nexevo", "AS30633": "Leaseweb",
+    "AS8075": "Microsoft (Azure)", "AS8365": "HostUS",
+    "AS26277": "Veteran", "AS395973": "Google LLC",
 }
 
 
 def detect_vpn(tz_ip, tz_browser, asn=None):
-    """VPN aniqlash: (1) IP zonasi != brauzer zonasi, (2) ASN ma'lum VPN/datacenter host bo'lsa."""
+    """VPN aniqlash: (1) IP zonasi != brauzer zonasi, (2) ASN ma'lum VPN/datacenter host bo'lsa,
+    (3) IP geo'si 'VPN' yoki 'Proxy' deb ko'rsatgan bo'lsa."""
     reasons = []
     if tz_ip not in ("?", None, "") and tz_browser not in ("?", "", None):
         if tz_ip != tz_browser:
@@ -428,13 +446,16 @@ class Handler(BaseHTTPRequestHandler):
                 acc_m = int(m.group(1))
 
         dev = parse_user_agent(ua)
-        city, country, lat, lon, tz, isp, asn = get_ip_geo(ip)
+        city, country, lat, lon, tz, isp, asn, vpn_flag = get_ip_geo(ip)
 
         # VPN tekshiruvi: IP zonasi vs brauzer zonasi + ASN (VPN/datacenter)
         tz_b = ""
         if bl and "|" in bl:
             tz_b = bl.split("|", 1)[1]
         vpn_reasons = detect_vpn(tz, tz_b, asn)
+        # Geo API "vpn/proxy" deb belgilagan bo'lsa — qo'shimcha dalil
+        if vpn_flag:
+            vpn_reasons.append(f"Geo API: {vpn_flag}")
         # WebRTC real IP kelgan bo'lsa — VPN bo'lsa ham haqiqiy IP ma'lumotlarini ko'rsatish
         real_ip = rip if rip else None
         if vpn_reasons:
@@ -474,7 +495,7 @@ class Handler(BaseHTTPRequestHandler):
                 # Server tomonidan real IP ni geo qilish (lokal IP bo'lsa keraksiz)
                 if not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)", real_ip):
                     try:
-                        c2, co2, la2, lo2, tz2, isp2, as2 = get_ip_geo(real_ip)
+                        c2, co2, la2, lo2, tz2, isp2, as2, vf2 = get_ip_geo(real_ip)
                         if c2 != "?":
                             lines.append(f"🔒 Real IP joylashuv: {c2}, {co2} | Provayder: {isp2}")
                     except Exception:
