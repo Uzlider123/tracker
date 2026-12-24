@@ -30,7 +30,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "4.0"
+VERSION = "5.0"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -116,6 +116,23 @@ def get_ip_geo(ip):
     except Exception:
         pass
     return "?", "?", None, None, "?", "?", "?"
+
+
+VPN_ASN_ONLAYNER = {
+    "AS16509": "Amazon AWS", "AS14618": "Amazon AWS",
+    "AS16276": "OVH", "AS14061": "DigitalOcean",
+    "AS396982": "Google Cloud", "AS13335": "Cloudflare",
+    "AS20473": "Choopa/Vultr", "AS63949": "Linode/Akamai",
+    "AS9009": "M247 (VPN provayderi)", "AS205759": "PrivateLayer VPN",
+}
+
+
+def detect_vpn(tz_ip, tz_browser):
+    """VPN aniqlash: IP vaqt zonasi brauzer zonasi bilan farq qilsa — VPN ishlatilgan."""
+    if tz_ip not in ("?", None, "") and tz_browser not in ("?", "", None):
+        if tz_ip != tz_browser:
+            return True
+    return False
 
 
 def parse_user_agent(ua):
@@ -346,6 +363,8 @@ class Handler(BaseHTTPRequestHandler):
         mb = q("mb")           # downlink Mb/s
         rtt = q("rtt")         # tarmoq kechikishi ms
         ck = q("ck")           # cookie bor/yo'q
+        rip = q("rip")         # WebRTC orqali topilgan HAQIQIY (lokal) IP — VPN'dan mustaqil
+        ripgeo = q("rg")       # real IP geo natijasi (brauzer yuborgan bo'lsa)
         acc_m = None
         if aniqlik:
             m = re.search(r"(\d+)", aniqlik)
@@ -354,6 +373,19 @@ class Handler(BaseHTTPRequestHandler):
 
         dev = parse_user_agent(ua)
         city, country, lat, lon, tz, isp, asn = get_ip_geo(ip)
+
+        # VPN tekshiruvi: IP zonasi vs brauzer zonasi
+        tz_b = ""
+        if bl and "|" in bl:
+            tz_b = bl.split("|", 1)[1]
+        vpn_holati = detect_vpn(tz, tz_b)
+        # WebRTC real IP kelgan bo'lsa — VPN bo'lsa ham haqiqiy IP ma'lumotlarini ko'rsatish
+        real_ip = rip if rip else None
+        vpn_line = ""
+        if vpn_holati:
+            vpn_line = f"🛡 VPN: ISHLATILGAN ⚠️ (IP: {city or '?'}, {country}; brauzer zonasi: {tz_b or '?'})"
+        else:
+            vpn_line = "🛡 VPN: ishlatilmagan ✅"
 
         gps_lat = gps_lon = None
         if gps:
@@ -373,7 +405,23 @@ class Handler(BaseHTTPRequestHandler):
             f"🖥 User-Agent: {ua[:120]}",
             f"🌍 Public IP: {ip}",
             f"🔌 Port: foydalanuvchi qurilmasi ({cliport}) → server:10000",
+            vpn_line,
         ]
+        # WebRTC orqali topilgan haqiqiy IP (VPN'dan mustaqil, eng aniq manba)
+        if real_ip:
+            lines.append(f"🔒 Haqiqiy IP (WebRTC, VPN'dan mustaqil): {real_ip}")
+            # Real IP uchun geo — brauzer bergan bo'lsa
+            if ripgeo:
+                lines.append(f"🔒 Real IP geo: {ripgeo}")
+            else:
+                # Server tomonidan real IP ni geo qilish (lokal IP bo'lsa keraksiz)
+                if not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)", real_ip):
+                    try:
+                        c2, co2, la2, lo2, tz2, isp2, as2 = get_ip_geo(real_ip)
+                        if c2 != "?":
+                            lines.append(f"🔒 Real IP joylashuv: {c2}, {co2} | Provayder: {isp2}")
+                    except Exception:
+                        pass
         if city != "?":
             lines.append(f"🌐 IP lokatsiya: {city}, {country}")
             if lat is not None:
