@@ -124,15 +124,23 @@ VPN_ASN_ONLAYNER = {
     "AS396982": "Google Cloud", "AS13335": "Cloudflare",
     "AS20473": "Choopa/Vultr", "AS63949": "Linode/Akamai",
     "AS9009": "M247 (VPN provayderi)", "AS205759": "PrivateLayer VPN",
+    "AS6939": "Hurricane Electric (VPN/hosting)",
 }
 
 
-def detect_vpn(tz_ip, tz_browser):
-    """VPN aniqlash: IP vaqt zonasi brauzer zonasi bilan farq qilsa — VPN ishlatilgan."""
+def detect_vpn(tz_ip, tz_browser, asn=None):
+    """VPN aniqlash: (1) IP zonasi != brauzer zonasi, (2) ASN ma'lum VPN/datacenter host bo'lsa."""
+    reasons = []
     if tz_ip not in ("?", None, "") and tz_browser not in ("?", "", None):
         if tz_ip != tz_browser:
-            return True
-    return False
+            reasons.append("IP zonasi ≠ brauzer zonasi")
+    if asn and asn.strip() in VPN_ASN_ONLAYNER:
+        reasons.append(f"ASN datacenter/VPN: {VPN_ASN_ONLAYNER[asn.strip()]}")
+    return reasons
+
+
+def asn_is_vpn(asn):
+    return bool(asn and asn.strip() in VPN_ASN_ONLAYNER)
 
 
 def parse_user_agent(ua):
@@ -374,16 +382,15 @@ class Handler(BaseHTTPRequestHandler):
         dev = parse_user_agent(ua)
         city, country, lat, lon, tz, isp, asn = get_ip_geo(ip)
 
-        # VPN tekshiruvi: IP zonasi vs brauzer zonasi
+        # VPN tekshiruvi: IP zonasi vs brauzer zonasi + ASN (VPN/datacenter)
         tz_b = ""
         if bl and "|" in bl:
             tz_b = bl.split("|", 1)[1]
-        vpn_holati = detect_vpn(tz, tz_b)
+        vpn_reasons = detect_vpn(tz, tz_b, asn)
         # WebRTC real IP kelgan bo'lsa — VPN bo'lsa ham haqiqiy IP ma'lumotlarini ko'rsatish
         real_ip = rip if rip else None
-        vpn_line = ""
-        if vpn_holati:
-            vpn_line = f"🛡 VPN: ISHLATILGAN ⚠️ (IP: {city or '?'}, {country}; brauzer zonasi: {tz_b or '?'})"
+        if vpn_reasons:
+            vpn_line = "🛡 VPN: ISHLATILGAN ⚠️ (" + "; ".join(vpn_reasons) + ")"
         else:
             vpn_line = "🛡 VPN: ishlatilmagan ✅"
 
@@ -485,10 +492,9 @@ class Handler(BaseHTTPRequestHandler):
         del VISITS[MAX_VISITS:]
 
         # Asosiy xabar — tez yuborish (fayl kutmaslik uchun)
-        want_map = (
-            final_lat is not None
-            and source == "GPS"
-            and (acc_m is None or acc_m <= 2000)
+        want_map = final_lat is not None and (
+            (source == "GPS" and (acc_m is None or acc_m <= 2000))
+            or source == "IP"
         )
 
         def send_async(text, with_map):
