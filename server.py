@@ -223,55 +223,80 @@ def parse_user_agent(ua):
     return info
 
 
+def fetch(url, headers=None, timeout=5):
+    """HTTP GET — User-Agent bilan (OSM ba'zi IP'lardan UA'siz so'rovni 403 qiladi)."""
+    req = urllib.request.Request(url, headers=headers or {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 TrackerBot/5.0"
+    })
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
 def make_map_png(lat, lon):
-    """GPS nuqtasini ko'rsatadigan oddiy xarita PNG (OSM staticmap uslubida)."""
+    """Joylashuvni ko'rsatadigan xarita PNG — bir nechta manba bilan zaxira."""
+    import math
+    # 1-usul: OSM tile (3x3), UA bilan
     try:
-        # staticmap-like: kvadrat 400x400, zoom 13
-        # Tile x/y hisoblash (slippy map)
-        import math
         zoom = 13
         n = 2 ** zoom
         x = int((lon + 180.0) / 360.0 * n)
         y = int((1 - math.asin(math.tan(math.radians(lat))) / math.pi) / 2 * n)
-        # Atrofdagi 3x3 tile
         tiles = []
         for dx in range(-1, 2):
             for dy in range(-1, 2):
-                url = f"https://tile.openstreetmap.org/{zoom}/{x + dx}/{y + dy}.png"
                 try:
-                    with urllib.request.urlopen(url, timeout=4) as r:
-                        tiles.append(r.read())
+                    tiles.append(fetch(f"https://tile.openstreetmap.org/{zoom}/{x + dx}/{y + dy}.png"))
                 except Exception:
                     tiles.append(None)
-        # PNG'larni oddiy birlashtirish (PIL bo'lmasa — bitta tile)
-        try:
-            from PIL import Image
-            imgs = [Image.open(io.BytesIO(t)) if t else None for t in tiles]
-            if all(imgs):
-                canvas = Image.new("RGB", (1280, 384))
-                i = 0
-                for row in range(3):
-                    for col in range(3):
-                        if imgs[i]:
-                            canvas.paste(imgs[i], (col * 256, row * 256))
-                        i += 1
-                # Qizil nuqta markazga
-                from PIL import ImageDraw
-                d = ImageDraw.Draw(canvas)
-                cx, cy, r = 640, 192, 10
-                d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 0, 0), outline=(255, 255, 255))
-                buf = io.BytesIO()
-                canvas.save(buf, format="PNG")
-                return buf.getvalue()
-        except ImportError:
-            pass
-        # Zaxira: markazdagi bitta tile
-        for t in tiles:
-            if t:
-                return t
+        if any(tiles):
+            try:
+                from PIL import Image
+                imgs = [Image.open(io.BytesIO(t)) if t else None for t in tiles]
+                if all(imgs):
+                    canvas = Image.new("RGB", (768, 768))
+                    i = 0
+                    for row in range(3):
+                        for col in range(3):
+                            if imgs[i]:
+                                canvas.paste(imgs[i], (col * 256, row * 256))
+                            i += 1
+                    from PIL import ImageDraw
+                    d = ImageDraw.Draw(canvas)
+                    cx, cy, r = 384, 384, 8
+                    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 0, 0), outline=(255, 255, 255))
+                    buf = io.BytesIO()
+                    canvas.save(buf, format="PNG")
+                    return buf.getvalue()
+            except ImportError:
+                for t in tiles:
+                    if t:
+                        return t
     except Exception:
         pass
-    return None
+    # 2-usul: Wikimedia static map (OSM'ga o'xshash, boshqa server)
+    try:
+        zoom = 12
+        n = 2 ** zoom
+        x = int((lon + 180.0) / 360.0 * n)
+        y = int((1 - math.asin(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+        png = fetch(f"https://maps.wikimedia.org/osm/{zoom}/{x}/{y}.png")
+        return png
+    except Exception:
+        pass
+    # 3-usul: PIL bo'lmasa va tile ishlamasa — oddiy rangli PNG (joylashuv matn bilan)
+    try:
+        from PIL import Image, ImageDraw
+        img = Image.new("RGB", (400, 200), (230, 240, 250))
+        d = ImageDraw.Draw(img)
+        d.rectangle([10, 10, 390, 190], outline=(26, 62, 110), width=2)
+        d.text((20, 30), f"Joylashuv: {lat:.4f}, {lon:.4f}", fill=(26, 62, 110))
+        d.ellipse([190, 90, 210, 110], fill=(255, 0, 0))
+        d.text((20, 120), "Xarita manbasi vaqtincha mavjud emas", fill=(100, 100, 100))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        return None
 
 
 def send_telegram(text, photo_path=None):
