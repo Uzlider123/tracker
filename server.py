@@ -523,6 +523,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
         def send_async(text, with_map):
+            global LAST_TG_RESULT
             try:
                 if with_map:
                     png = make_map_png(final_lat, final_lon)
@@ -532,8 +533,9 @@ class Handler(BaseHTTPRequestHandler):
                         send_telegram(text, p)
                         return
                 send_telegram(text)
-            except Exception:
-                pass
+                LAST_TG_RESULT = f"OK (doc={doc})"
+            except Exception as e:
+                LAST_TG_RESULT = f"EXCEPTION: {e}"
 
         threading.Thread(target=send_async, args=(msg, want_map), daemon=True).start()
         print(f"Telegram: yuborilmoqda | doc={doc} | ip={ip} | GPS={'ha' if gps_lat is not None else 'yo\'q'}")
