@@ -328,6 +328,12 @@ class Handler(BaseHTTPRequestHandler):
         aniqlik = q("acc")
         nuqtalar = q("n")
         device = q("dev")
+        bl = q("bl")           # "til|vaqt zonasi" (brauzer)
+        scr = q("scr")         # ekran "1920x1080"
+        net = q("net")         # tarmoq turi "4g/wifi"
+        mb = q("mb")           # downlink Mb/s
+        rtt = q("rtt")         # tarmoq kechikishi ms
+        ck = q("ck")           # cookie bor/yo'q
         acc_m = None
         if aniqlik:
             m = re.search(r"(\d+)", aniqlik)
@@ -373,6 +379,22 @@ class Handler(BaseHTTPRequestHandler):
             lines.append(f"🧭 DMS: {format_dms(final_lat, final_lon)}")
             lines.append(f"🗺 Xarita: https://maps.google.com/?q={final_lat:.5f},{final_lon:.5f}")
         lines.append(f"🕰 Vaqt zonasi: {tz}")
+        if bl and "|" in bl:
+            til_b, tz_b = bl.split("|", 1)
+            if tz_b and tz_b not in ("?", ""):
+                lines.append(f"🌍 Brauzer zonasi: {tz_b} | Til: {til_b}")
+        if scr:
+            lines.append(f"🖥 Ekran: {scr}")
+        if net:
+            tarmoq = net
+            if mb:
+                tarmoq += f" ({mb} Mb/s"
+                if rtt:
+                    tarmoq += f", RTT {rtt} ms"
+                tarmoq += ")"
+            lines.append(f"📡 Tarmoq turi: {tarmoq}")
+        if ck == "1":
+            lines.append(f"🍪 Cookie: yoqilgan (takroriy tashrif)")
         lines.append(f"📶 Provayder: {isp} ({asn})")
         uz_months = ["yanvar", "fevral", "mart", "aprel", "may", "iyun",
                      "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"]
