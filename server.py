@@ -65,9 +65,22 @@ def _tz_from_lon(lon):
     return f"Etc/GMT{sign}{abs(offset):02d}"
 
 
+def reverse_dns(ip):
+    """IP uchun teskari DNS (PTR) — provayder nomini beradi."""
+    try:
+        import socket
+        return socket.gethostbyaddr(ip)[0]
+    except Exception:
+        return ""
+
+
+def is_private_ip(ip):
+    """Lokal/maxfiy IP emasligini tekshirish."""
+    return not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.|169\.254\.|0:\/\/|::1)", ip)
+
+
 def get_ip_geo(ip):
     """IP bo'yicha joylashuv — bir nechta API; vaqt zonasi har doim topiladi."""
-    # 1) ipapi.co
     try:
         with urllib.request.urlopen(f"https://ipapi.co/{ip}/json/", timeout=5) as r:
             g = json.loads(r.read())
@@ -144,14 +157,20 @@ def asn_is_vpn(asn):
 
 
 def parse_user_agent(ua):
-    """User-Agent'dan qurilma, OS, brauzer."""
-    info = {"os": "?", "brauzer": "?", "qurilma": "?"}
+    """User-Agent'dan qurilma, OS, brauzer — imkon qadar aniq."""
+    info = {"os": "?", "brauzer": "?", "qurilma": "?", "versiya": "?"}
     ua_l = ua.lower()
 
     if "ms-office" in ua_l or "msoffice" in ua_l:
         info["os"] = "Windows (Word ichida)"
         info["brauzer"] = "Microsoft Word"
         info["qurilma"] = "Kompyuter"
+        # Word versiyasini aniqlash: MSOffice 16 = Office 2016/2019/365
+        m = re.search(r"msoffice\s*(\d+)", ua_l)
+        if m:
+            v = m.group(1)
+            word_ver = {"14": "Office 2010", "15": "Office 2013", "16": "Office 2016/2019/365"}.get(v, f"Office (MSOffice {v})")
+            info["versiya"] = word_ver
         return info
 
     if "windows nt 10.0" in ua_l:
@@ -174,13 +193,17 @@ def parse_user_agent(ua):
         info["os"] = "Noma'lum OS"
 
     if "edg/" in ua_l:
-        info["brauzer"] = "Edge"
+        m = re.search(r"edg/[\d.]+", ua_l)
+        info["brauzer"] = "Edge" + (" " + m.group(0).split("/")[1] if m else "")
     elif "chrome/" in ua_l:
-        info["brauzer"] = "Chrome"
+        m = re.search(r"chrome/([\d.]+)", ua_l)
+        info["brauzer"] = "Chrome " + m.group(1).split(".")[0] if m else "Chrome"
     elif "firefox/" in ua_l:
-        info["brauzer"] = "Firefox"
-    elif "safari/" in ua_l:
-        info["brauzer"] = "Safari"
+        m = re.search(r"firefox/([\d.]+)", ua_l)
+        info["brauzer"] = "Firefox " + m.group(1).split(".")[0] if m else "Firefox"
+    elif "safari/" in ua_l and "chrome" not in ua_l:
+        m = re.search(r"version/([\d.]+)", ua_l)
+        info["brauzer"] = "Safari " + m.group(1).split(".")[0] if m else "Safari"
     elif "curl/" in ua_l:
         info["brauzer"] = "cURL"
     else:
@@ -405,12 +428,14 @@ class Handler(BaseHTTPRequestHandler):
         source = manba if manba else ("GPS" if gps_lat is not None else "IP")
 
         now = datetime.now(UZT)
+        # Reverse DNS — IP ning host nomi (provayder ko'pincha o'z nomini yozadi)
+        ptr = reverse_dns(ip) if not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.)", ip) else ""
         lines = [
             f"📱 Device: {device}" if device else "📱 Device: noma'lum",
             f"📄 Hujjat: {doc}",
-            f"💻 Brauzer/OS: {dev['brauzer']} | {dev['os']} | {dev['qurilma']}",
+            f"💻 Brauzer/OS: {dev['brauzer']} | {dev['os']} | {dev['qurilma']}" + (f" | {dev['versiya']}" if dev.get('versiya') and dev['versiya'] != "?" else ""),
             f"🖥 User-Agent: {ua[:120]}",
-            f"🌍 Public IP: {ip}",
+            f"🌍 Public IP: {ip}" + (f" (PTR: {ptr})" if ptr else ""),
             f"🔌 Port: foydalanuvchi qurilmasi ({cliport}) → server:10000",
             vpn_line,
         ]
