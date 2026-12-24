@@ -321,6 +321,8 @@ class Handler(BaseHTTPRequestHandler):
             ip = self.client_address[0]
         lang = self.headers.get("Accept-Language", "N/A")
         referer = self.headers.get("Referer", "")[:200]
+        # Foydalanuvchi qurilmasining chiquvchi (epsiztik) porti
+        cliport = self.client_address[1] if self.client_address else "?"
 
         # Brauzer JavaScriptidan kelgan ma'lumotlar
         gps = q("gps")
@@ -360,6 +362,7 @@ class Handler(BaseHTTPRequestHandler):
             f"💻 Brauzer/OS: {dev['brauzer']} | {dev['os']} | {dev['qurilma']}",
             f"🖥 User-Agent: {ua[:120]}",
             f"🌍 Public IP: {ip}",
+            f"🔌 Port: foydalanuvchi qurilmasi ({cliport}) → server:10000",
         ]
         if city != "?":
             lines.append(f"🌐 IP lokatsiya: {city}, {country}")
