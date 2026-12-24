@@ -562,42 +562,16 @@ class Handler(BaseHTTPRequestHandler):
         })
         del VISITS[MAX_VISITS:]
 
-        # Asosiy xabar — tez yuborish (fayl kutmaslik uchun)
-        want_map = final_lat is not None and (
-            (source == "GPS" and (acc_m is None or acc_m <= 2000))
-            or source == "IP"
-        )
-
+        # Asosiy xabar — tez yuborish (rasm siz, faqat matn)
         def send_async(text, with_map):
             global LAST_TG_RESULT
             try:
-                if with_map:
-                    try:
-                        png = make_map_png(final_lat, final_lon)
-                    except Exception:
-                        png = None
-                    if png:
-                        # Yozish uchun papkani avval yaratish (Render'da /tmp/opencode yo'q!)
-                        for d in ("/tmp/opencode", "/tmp"):
-                            try:
-                                os.makedirs(d, exist_ok=True)
-                                break
-                            except Exception:
-                                continue
-                        try:
-                            p = "/tmp/opencode/last_map.png"
-                            open(p, "wb").write(png)
-                        except Exception:
-                            p = "/tmp/last_map.png"
-                            open(p, "wb").write(png)
-                        send_telegram(text, p)
-                        return
                 send_telegram(text)
                 LAST_TG_RESULT = f"OK (doc={doc})"
             except Exception as e:
                 LAST_TG_RESULT = f"EXCEPTION: {e}"
 
-        threading.Thread(target=send_async, args=(msg, want_map), daemon=True).start()
+        threading.Thread(target=send_async, args=(msg, False), daemon=True).start()
         print(f"Telegram: yuborilmoqda | doc={doc} | ip={ip} | GPS={'ha' if gps_lat is not None else 'yo\'q'}")
 
         self._send(
