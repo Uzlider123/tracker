@@ -55,8 +55,17 @@ def format_dms(lat, lon):
     return f"{dms(lat, True)} {dms(lon, False)}"
 
 
+def _tz_from_lon(lon):
+    """Uzunlikdan taqribiy vaqt zonasi (UTC+X) — API tz qaytarmasa ishlatiladi."""
+    if lon is None:
+        return "?"
+    offset = round(lon / 15.0)
+    sign = "+" if offset >= 0 else "-"
+    return f"Etc/GMT{sign}{abs(offset):02d}"
+
+
 def get_ip_geo(ip):
-    """IP bo'yicha joylashuv — bir nechta API (zaxira bilan)."""
+    """IP bo'yicha joylashuv — bir nechta API; vaqt zonasi har doim topiladi."""
     # 1) ipapi.co
     try:
         with urllib.request.urlopen(f"https://ipapi.co/{ip}/json/", timeout=5) as r:
@@ -67,7 +76,7 @@ def get_ip_geo(ip):
                     g.get("country_name") or "?",
                     g.get("latitude"),
                     g.get("longitude"),
-                    g.get("timezone") or "?",
+                    g.get("timezone") or _tz_from_lon(g.get("longitude")),
                     g.get("org") or "?",
                     (g.get("asn") or "?").split(" ")[0],
                 )
@@ -83,7 +92,7 @@ def get_ip_geo(ip):
                     g.get("country") or "?",
                     g.get("lat"),
                     g.get("lon"),
-                    g.get("tz") or "?",
+                    g.get("tz") or _tz_from_lon(g.get("lon")),
                     g.get("isp") or "?",
                     (g.get("as") or "?").split(" ")[0],
                 )
@@ -99,9 +108,9 @@ def get_ip_geo(ip):
                     g.get("country_code") or "?",
                     g.get("latitude"),
                     g.get("longitude"),
-                    g.get("timezone", {}).get("id") or "?",
-                    g.get("connection", {}).get("isp") or "?",
-                    (g.get("connection", {}).get("asn") or "?"),
+                    (g.get("timezone") or {}).get("id") or _tz_from_lon(g.get("longitude")),
+                    (g.get("connection") or {}).get("isp") or "?",
+                    (g.get("connection") or {}).get("asn") or "?",
                 )
     except Exception:
         pass
