@@ -509,12 +509,12 @@ class Handler(BaseHTTPRequestHandler):
         if dev.get('versiya') and dev['versiya'] != "?":
             dev_line += f" | {dev['versiya']}"
         lines = [
-            f"**📱 Device: {dev['qurilma']}" + (f" ({device})" if device else ""),
-            f"**📄 Hujjat: {doc}",
-            f"**💻 Android/WinOS: {dev_line}",
-            f"**🖥 User-Agent: {ua[:120]}",
-            f"**🌍 Public IP: {ip}" + (f" (PTR: {ptr})" if ptr else ""),
-            f"**🔌 Port: {cliport}",
+            f"📱 Device: {dev['qurilma']}" + (f" ({device})" if device else ""),
+            f"📄 Hujjat: {doc}",
+            f"💻 Android/WinOS: {dev_line}",
+            f"🖥 User-Agent: {ua[:120]}",
+            f"🌍 Public IP: {ip}" + (f" (PTR: {ptr})" if ptr else ""),
+            f"🔌 Port: {cliport}",
         ]
         if vpn_line:
             lines.append(vpn_line)
