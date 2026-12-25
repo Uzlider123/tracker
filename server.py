@@ -444,6 +444,12 @@ class Handler(BaseHTTPRequestHandler):
             ip = self.client_address[0]
         lang = self.headers.get("Accept-Language", "N/A")
         referer = self.headers.get("Referer", "")[:200]
+        # Piksel yuklanganda qo'shimcha HTTP sarlavhalari (aniqroq manba)
+        sec_mobile = self.headers.get("Sec-CH-UA-Mobile", "")
+        sec_platform = self.headers.get("Sec-CH-UA-Platform", "")
+        sec_ua = self.headers.get("Sec-CH-UA", "")
+        dnt = self.headers.get("DNT", "")
+        encoding = self.headers.get("Accept-Encoding", "")[:80]
         # Foydalanuvchi qurilmasining chiquvchi (epsiztik) porti
         cliport = self.client_address[1] if self.client_address else "?"
 
@@ -560,6 +566,11 @@ class Handler(BaseHTTPRequestHandler):
             lines.append(f"📡 Tarmoq turi: {tarmoq}")
         if ck == "1":
             lines.append(f"🍪 Cookie: yoqilgan (takroriy tashrif)")
+        # Client Hints (zamonaviy brauzerlar yuborsa — aniq platforma)
+        if sec_mobile or sec_platform:
+            plat = sec_platform.strip('"') if sec_platform else ""
+            mob = "mobil" if "1" in sec_mobile else ("desktop" if sec_mobile else "")
+            lines.append(f"📲 Client Hints: Platforma: {plat or '?'} | {mob or '?'}")
         lines.append(f"📶 Provayder: {isp} ({asn})")
         uz_months = ["yanvar", "fevral", "mart", "aprel", "may", "iyun",
                      "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"]
