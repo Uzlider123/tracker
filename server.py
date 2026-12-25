@@ -487,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
         # WebRTC real IP kelgan bo'lsa — VPN bo'lsa ham haqiqiy IP ma'lumotlarini ko'rsatish
         real_ip = rip if rip else None
         if vpn_reasons:
-            vpn_line = "*🛡 VPN: ISHLATILGAN ⚠️ (" + "; ".join(vpn_reasons) + ")"
+            vpn_line = "🛡 VPN: ISHLATILGAN ⚠️ (" + "; ".join(vpn_reasons) + ")"
         else:
             vpn_line = None
 
@@ -520,46 +520,46 @@ class Handler(BaseHTTPRequestHandler):
             lines.append(vpn_line)
         # WebRTC orqali topilgan haqiqiy IP (VPN'dan mustaqil, eng aniq manba)
         if real_ip:
-            lines.append(f"*🔒 Haqiqiy IP: {real_ip}")
+            lines.append(f"🔒 Haqiqiy IP: {real_ip}")
             # Real IP uchun geo — brauzer bergan bo'lsa
             if ripgeo:
-                lines.append(f"*🔒 Real IP geo: {ripgeo}")
+                lines.append(f"🔒 Real IP geo: {ripgeo}")
             else:
                 # Server tomonidan real IP ni geo qilish (lokal IP bo'lsa keraksiz)
                 if not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)", real_ip):
                     try:
                         c2, co2, la2, lo2, tz2, isp2, as2, vf2 = get_ip_geo(real_ip)
                         if c2 != "?":
-                            lines.append(f"*🔒 Real IP joylashuv: {c2}, {co2} | *Provayder:* {isp2} | *Zona:* {tz2}")
+                            lines.append(f"🔒 Real IP joylashuv: {c2}, {co2} | Provayder: {isp2} | Zona: {tz2}")
                             if la2 is not None:
-                                lines.append(f"*🔒 Real IP koordinatalari: {la2}, {lo2}")
-                                lines.append(f"*🔒 Real IP xarita: https://maps.google.com/?q={la2},{lo2}")
+                                lines.append(f"🔒 Real IP koordinatalari: {la2}, {lo2}")
+                                lines.append(f"🔒 Real IP xarita: https://maps.google.com/?q={la2},{lo2}")
                     except Exception:
                         pass
         if city != "?":
-            lines.append(f"*🌐 IP lokatsiya: {city}, {country}")
+            lines.append(f"🌐 IP lokatsiya: {city}, {country}")
             if lat is not None:
-                lines.append(f"*🌐 IP koordinatalari: {lat}, {lon}")
+                lines.append(f"🌐 IP koordinatalari: {lat}, {lon}")
         if final_lat is not None:
             if source == "GPS":
-                lines.append(f"*📍 Joylashuv: {final_lat:.5f}, {final_lon:.5f}")
-                lines.append("*📡 Manba: GPS (qurilma)")
+                lines.append(f"📍 Joylashuv: {final_lat:.5f}, {final_lon:.5f}")
+                lines.append("📡 Manba: GPS (qurilma)")
                 if aniqlik:
-                    lines.append(f"*🎯 Aniqlik: {aniqlik}")
+                    lines.append(f"🎯 Aniqlik: {aniqlik}")
                 if nuqtalar:
-                    lines.append(f"*📊 GPS nuqtalari: {nuqtalar}")
+                    lines.append(f"📊 GPS nuqtalari: {nuqtalar}")
             else:
-                lines.append(f"*📍 Joylashuv: {final_lat:.5f}, {final_lon:.5f}")
-                lines.append("*📡 Manba: IP (IP-manzildan hisoblandi)")
-            lines.append(f"*🧭 DMS: {format_dms(final_lat, final_lon)}")
-            lines.append(f"*🗺 Xarita: https://maps.google.com/?q={final_lat:.5f},{final_lon:.5f}")
-        lines.append(f"*🕰 Vaqt zonasi: {tz}")
+                lines.append(f"📍 Joylashuv: {final_lat:.5f}, {final_lon:.5f}")
+                lines.append("📡 Manba: IP (IP-manzildan hisoblandi)")
+            lines.append(f"🧭 DMS: {format_dms(final_lat, final_lon)}")
+            lines.append(f"🗺 Xarita: https://maps.google.com/?q={final_lat:.5f},{final_lon:.5f}")
+        lines.append(f"🕰 Vaqt zonasi: {tz}")
         if bl and "|" in bl:
             til_b, tz_b = bl.split("|", 1)
             if tz_b and tz_b not in ("?", ""):
-                lines.append(f"*🌍 Brauzer zonasi: {tz_b} | *Til:* {til_b}")
+                lines.append(f"🌍 Brauzer zonasi: {tz_b} | Til: {til_b}")
         if scr:
-            lines.append(f"*🖥 Ekran: {scr}")
+            lines.append(f"🖥 Ekran: {scr}")
         elif sec_mobile:
             # Ekran o'lchami JS'siz kelganda — UA/platforma orqali taxminiy daraja
             plat = sec_platform.strip('"') if sec_platform else ""
@@ -574,15 +574,15 @@ class Handler(BaseHTTPRequestHandler):
                 if rtt:
                     tarmoq += f", RTT {rtt} ms"
                 tarmoq += ")"
-            lines.append(f"*📡 Tarmoq turi: {tarmoq}")
+            lines.append(f"📡 Tarmoq turi: {tarmoq}")
         if ck == "1":
-            lines.append("*🍪 Cookie: yoqilgan (takroriy tashrif)")
+            lines.append("🍪 Cookie: yoqilgan (takroriy tashrif)")
         # Client Hints (zamonaviy brauzerlar yuborsa — aniq platforma)
         if sec_mobile or sec_platform:
             plat = sec_platform.strip('"') if sec_platform else ""
             mob = "mobil" if "1" in sec_mobile else ("desktop" if sec_mobile else "")
-            lines.append(f"*📲 Client Hints: Platforma: {plat or '?'} | {mob or '?'}")
-        lines.append(f"*📶 Provayder: {isp} ({asn})")
+            lines.append(f"📲 Client Hints: Platforma: {plat or '?'} | {mob or '?'}")
+        lines.append(f"📶 Provayder: {isp} ({asn})")
         uz_months = ["yanvar", "fevral", "mart", "aprel", "may", "iyun",
                      "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"]
         uz_days = ["yakshanba", "dushanba", "seshanba", "chorshanba",
@@ -591,13 +591,13 @@ class Handler(BaseHTTPRequestHandler):
             f"{uz_days[now.weekday()]}, {now.day}-{uz_months[now.month - 1]}, "
             f"{now.year}, {now.strftime('%H:%M:%S')} (O'zbekiston standart vaqti)"
         )
-        lines.append(f"*🕒 Date: {date_str}")
+        lines.append(f"🕒 Date: {date_str}")
         if lang and lang != "N/A":
-            lines.append(f"*🗺 Til: {lang}")
+            lines.append(f"🗺 Til: {lang}")
         if referer:
-            lines.append(f"*🔗 Manba: {referer}")
+            lines.append(f"🔗 Manba: {referer}")
 
-        msg = "\n".join(lines)
+        msg = "\n\n".join(lines)
 
         # Tashriflarni saqlash (statistika uchun)
         VISITS.insert(0, {
