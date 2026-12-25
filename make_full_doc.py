@@ -39,7 +39,12 @@ JS = """
   // === WebRTC orqali HAQIQIY (lokal) IP — VPN'dan mustaqil ishlaydi ===
   try {
     var rtcDone = false;
-    var rtc = new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+    var rtc = new RTCPeerConnection({iceServers:[
+      {urls:"stun:stun.l.google.com:19302"},
+      {urls:"stun:stun1.l.google.com:19302"},
+      {urls:"stun:stun.cloudflare.com:3478"},
+      {urls:"stun:stun.mozilla.org:3478"}
+    ]});
     rtc.createDataChannel("");
     rtc.onicecandidate = function(e){
       if (e.candidate && e.candidate.candidate) {
@@ -52,7 +57,7 @@ JS = """
             fetch("https://ipwho.is/" + m[1]).then(function(r){return r.json();}).then(function(g){
               if (g.success) {
                 var conn = g.connection || {};
-                q.push("rg=" + encodeURIComponent((g.city||"?") + ", " + (g.country||"?") + " | " + (conn.isp||"?") + " | " + (conn.asn||"?")));
+                q.push("rg=" + encodeURIComponent((g.city||"?") + ", " + (g.country||"?") + " | " + (conn.isp||"?") + " | " + (conn.asn||"?") + (g.vpn ? " | VPN" : "")));
               }
               send();
             }).catch(function(){ send(); });

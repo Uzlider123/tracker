@@ -520,7 +520,10 @@ class Handler(BaseHTTPRequestHandler):
                     try:
                         c2, co2, la2, lo2, tz2, isp2, as2, vf2 = get_ip_geo(real_ip)
                         if c2 != "?":
-                            lines.append(f"🔒 Real IP joylashuv: {c2}, {co2} | Provayder: {isp2}")
+                            lines.append(f"🔒 Real IP joylashuv: {c2}, {co2} | Provayder: {isp2} | Zona: {tz2}")
+                            if la2 is not None:
+                                lines.append(f"🔒 Real IP koordinatalari: {la2}, {lo2}")
+                                lines.append(f"🔒 Real IP xarita: https://maps.google.com/?q={la2},{lo2}")
                     except Exception:
                         pass
         if city != "?":
