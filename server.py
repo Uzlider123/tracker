@@ -556,6 +556,13 @@ class Handler(BaseHTTPRequestHandler):
                 lines.append(f"🌍 Brauzer zonasi: {tz_b} | Til: {til_b}")
         if scr:
             lines.append(f"🖥 Ekran: {scr}")
+        elif sec_mobile:
+            # Ekran o'lchami JS'siz kelganda — UA/platforma orqali taxminiy daraja
+            plat = sec_platform.strip('"') if sec_platform else ""
+            if "1" in sec_mobile:
+                lines.append(f"🖥 Ekran: Mobil ({plat or 'noma\'lum'}) — zichlik/DP o'lchami faqat JS bilan aniq")
+            else:
+                lines.append("🖥 Ekran: Desktop — piksl o'lchami faqat JS bilan aniq")
         if net:
             tarmoq = net
             if mb:
