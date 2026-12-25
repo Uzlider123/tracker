@@ -79,11 +79,15 @@ def is_private_ip(ip):
     return not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.|169\.254\.|0:\/\/|::1)", ip)
 
 
-def get_ip_geo(ip):
-    """IP bo'yicha joylashuv — bir nechta API; vaqt zonasi har doim topiladi.
-    Qaytaradi: (city, country, lat, lon, tz, isp, asn, vpn_flag)."""
-    # 1) ipapi.co
-    try:
+# --- GEO KESH va PARALLEL API ---
+_GEO_CACHE = {}          # ip -> (natija, vaqt)
+_GEO_CACHE_TTL = 3600    # 1 soat — shu IP ga qayta so'ramaymiz
+_GEO_LAST_OK = "ipapi.co"  # oxirgi ishlagan API (birinchi sinab ko'riladi)
+
+
+def _geo_fetch_api(name, ip):
+    """Bitta geo API dan ma'lumot olish — formatlangan 8-tuple."""
+    if name == "ipapi.co":
         with urllib.request.urlopen(f"https://ipapi.co/{ip}/json/", timeout=5) as r:
             g = json.loads(r.read())
             if g.get("city") or g.get("timezone"):
@@ -97,10 +101,7 @@ def get_ip_geo(ip):
                     (g.get("asn") or "?").split(" ")[0],
                     "",
                 )
-    except Exception:
-        pass
-    # 2) Zaxira: ip-api.com
-    try:
+    elif name == "ip-api.com":
         with urllib.request.urlopen(f"http://ip-api.com/json/{ip}?fields=status,city,country,lat,lon,tz,isp,as,org", timeout=5) as r:
             g = json.loads(r.read())
             if g.get("status") == "success":
@@ -114,10 +115,7 @@ def get_ip_geo(ip):
                     (g.get("as") or "?").split(" ")[0],
                     "",
                 )
-    except Exception:
-        pass
-    # 3) Zaxira: ipwho.is — vpn/proxy flagini ham oladi
-    try:
+    elif name == "ipwho.is":
         with urllib.request.urlopen(f"https://ipwho.is/{ip}", timeout=5) as r:
             g = json.loads(r.read())
             if g.get("success"):
@@ -136,8 +134,52 @@ def get_ip_geo(ip):
                     (g.get("connection") or {}).get("asn") or "?",
                     vpn_flag,
                 )
-    except Exception:
-        pass
+    return None
+
+
+def get_ip_geo(ip):
+    """IP bo'yicha joylashuv — KESH + PARALLEL API (eng tez javob bergan yutadi).
+    Qaytaradi: (city, country, lat, lon, tz, isp, asn, vpn_flag)."""
+    import time as _time
+
+    # 1) Kesh — shu IP allaqachon tekshirilgan bo'lsa, darhol qaytarish
+    cached = _GEO_CACHE.get(ip)
+    if cached and (_time.time() - cached[1]) < _GEO_CACHE_TTL:
+        return cached[0]
+
+    # 2) Parallel: oxirgi ishlagan API birinchi navbatda, qolganlari fonda
+    global _GEO_LAST_OK
+    order = ["ipapi.co", "ip-api.com", "ipwho.is"]
+    if _GEO_LAST_OK in order:
+        order.remove(_GEO_LAST_OK)
+        order.insert(0, _GEO_LAST_OK)
+
+    results = [None] * len(order)
+
+    def _worker(idx, name):
+        try:
+            results[idx] = _geo_fetch_api(name, ip)
+        except Exception:
+            results[idx] = None
+
+    threads = [threading.Thread(target=_worker, args=(i, n), daemon=True) for i, n in enumerate(order)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=6)
+
+    # 3) Birinchi (ustuvorlik tartibida) ishlagan natijani olish
+    for idx in range(len(order)):
+        if results[idx]:
+            _GEO_CACHE[ip] = (results[idx], _time.time())
+            if len(_GEO_CACHE) > 500:
+                # Eng eski yozuvlarni olib tashlash
+                oldest = sorted(_GEO_CACHE.items(), key=lambda kv: kv[1][1])[:100]
+                for k, _ in oldest:
+                    _GEO_CACHE.pop(k, None)
+            _GEO_LAST_OK = order[idx]
+            return results[idx]
+
     return "?", "?", None, None, "?", "?", "?", ""
 
 
