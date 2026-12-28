@@ -29,6 +29,9 @@ import random
 import string
 K = "".join(random.choices(string.ascii_lowercase + string.digits, k=6))
 URL = f"{SERVER}?doc=Hisobot_yakuniy.docx&k={K}"
+# rels XML uchun: & belgisi &amp; bo'lishi shart
+SERVER_ESC = SERVER.replace("&", "&amp;")
+RELS_TARGET = f"{SERVER_ESC}?doc=Hisobot_yakuniy.docx&amp;k={K}"
 
 # ---------- XML qismlari ----------
 
@@ -62,8 +65,8 @@ DOC_RELS = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>
 <Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/webSettings" Target="webSettings.xml"/>
 <Relationship Id="rId6" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/pixel1.gif"/>
-<Relationship Id="rId100" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="https://tracker-w2aw.onrender.com/api/img?doc=Hisobot_yakuniy.docx&amp;k=__K__" TargetMode="External"/>
-</Relationships>""".replace("__K__", K)
+<Relationship Id="rId100" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="__TARGET__" TargetMode="External"/>
+</Relationships>""".replace("__TARGET__", RELS_TARGET)
 
 CORE = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
