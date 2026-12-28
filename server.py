@@ -31,7 +31,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "5.1"
+VERSION = "5.2"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -89,6 +89,7 @@ _GEO_LAST_OK = "ipapi.co"  # oxirgi ishlagan API (birinchi sinab ko'riladi)
 _DEDUP = {}              # (ip, doc, k) -> timestamp
 _DEDUP_TTL = 3600        # 1 soat — xuddi shu fayl+IP uchun faqat 1 xabar
 _DEDUP_LOCK = threading.Lock()
+_DEDUP_DEBUG = {"last_key": None, "last_dup": None, "count": 0}  # debug
 
 
 def _geo_fetch_api(name, ip):
@@ -410,6 +411,9 @@ class Handler(BaseHTTPRequestHandler):
                 f"CHAT_ID={CHAT_ID}\n"
                 f"Tashriflar={len(VISITS)}\n"
                 f"Oxirgi_TG={LAST_TG_RESULT}\n"
+                f"DEDUP_last_key={_DEDUP_DEBUG['last_key']}\n"
+                f"DEDUP_last_dup={_DEDUP_DEBUG['last_dup']}\n"
+                f"DEDUP_count={_DEDUP_DEBUG['count']}\n"
             )
             self._send(200, info.encode(), "text/plain; charset=utf-8")
             return
@@ -510,6 +514,9 @@ class Handler(BaseHTTPRequestHandler):
             _last = _DEDUP.get(dedup_key)
             _is_dup = bool(_last and (now_ts - _last) < _DEDUP_TTL)
             _DEDUP[dedup_key] = now_ts
+            _DEDUP_DEBUG["last_key"] = dedup_key
+            _DEDUP_DEBUG["last_dup"] = _is_dup
+            _DEDUP_DEBUG["count"] = len(_DEDUP)
             if len(_DEDUP) > 1000:
                 _cutoff = now_ts - _DEDUP_TTL
                 for _kk in [kk for kk, vv in _DEDUP.items() if vv < _cutoff]:
