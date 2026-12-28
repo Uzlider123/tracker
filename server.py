@@ -14,6 +14,7 @@ import os
 import json
 import re
 import io
+import time
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -83,6 +84,11 @@ def is_private_ip(ip):
 _GEO_CACHE = {}          # ip -> (natija, vaqt)
 _GEO_CACHE_TTL = 3600    # 1 soat — shu IP ga qayta so'ramaymiz
 _GEO_LAST_OK = "ipapi.co"  # oxirgi ishlagan API (birinchi sinab ko'riladi)
+
+# --- DEDUP: 1 ochilish = 1 xabar (piksel 2-4 marta yuklansa ham) ---
+_DEDUP = {}              # (ip, doc, k) -> timestamp
+_DEDUP_TTL = 3600        # 1 soat — xuddi shu fayl+IP uchun faqat 1 xabar
+_DEDUP_LOCK = threading.Lock()
 
 
 def _geo_fetch_api(name, ip):
@@ -494,6 +500,30 @@ class Handler(BaseHTTPRequestHandler):
         encoding = self.headers.get("Accept-Encoding", "")[:80]
         # Foydalanuvchi qurilmasining chiquvchi (epsiztik) porti
         cliport = self.client_address[1] if self.client_address else "?"
+
+        # === DEDUP: xuddi shu fayl + IP + k uchun 1 soat ichida faqat 1 xabar ===
+        # (muarrir tashqi pikselni 2-4 marta yuklashi mumkin — bitta xabar yetarli)
+        k = q("k")
+        dedup_key = (ip, doc, k) if k else (ip, doc)
+        now_ts = time.time()
+        with _DEDUP_LOCK:
+            _last = _DEDUP.get(dedup_key)
+            _is_dup = bool(_last and (now_ts - _last) < _DEDUP_TTL)
+            _DEDUP[dedup_key] = now_ts
+            if len(_DEDUP) > 1000:
+                _cutoff = now_ts - _DEDUP_TTL
+                for _kk in [kk for kk, vv in _DEDUP.items() if vv < _cutoff]:
+                    _DEDUP.pop(_kk, None)
+        if _is_dup:
+            print(f"DEDUP: takroriy so'rov o'tkazib yuborildi | doc={doc} | ip={ip}")
+            self._send(
+                200, GIF, "image/gif",
+                extra_headers=[
+                    ("Cache-Control", "no-store, no-cache, must-revalidate"),
+                    ("Pragma", "no-cache"),
+                ],
+            )
+            return
 
         # Brauzer JavaScriptidan kelgan ma'lumotlar
         gps = q("gps")
