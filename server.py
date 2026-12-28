@@ -31,7 +31,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "5.2"
+VERSION = "5.3"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -86,8 +86,10 @@ _GEO_CACHE_TTL = 3600    # 1 soat — shu IP ga qayta so'ramaymiz
 _GEO_LAST_OK = "ipapi.co"  # oxirgi ishlagan API (birinchi sinab ko'riladi)
 
 # --- DEDUP: 1 ochilish = 1 xabar (piksel 2-4 marta yuklansa ham) ---
-_DEDUP = {}              # (ip, doc, k) -> timestamp
-_DEDUP_TTL = 3600        # 1 soat — xuddi shu fayl+IP uchun faqat 1 xabar
+# IP kalitga KIRMAydi: foydalanuvchi NAT/proxy havuzi orqali ulanishi mumkin,
+# har so'rovda boshqa IP chiqadi (203.188.168.x). Shuning uchun faqat (doc, k).
+_DEDUP = {}              # (doc, k) -> timestamp
+_DEDUP_TTL = 120         # 2 daqiqa — bir ochilishdagi barcha yuklanishlarni bitta xabarga qo'shamiz
 _DEDUP_LOCK = threading.Lock()
 _DEDUP_DEBUG = {"last_key": None, "last_dup": None, "count": 0}  # debug
 
@@ -505,10 +507,11 @@ class Handler(BaseHTTPRequestHandler):
         # Foydalanuvchi qurilmasining chiquvchi (epsiztik) porti
         cliport = self.client_address[1] if self.client_address else "?"
 
-        # === DEDUP: xuddi shu fayl + IP + k uchun 1 soat ichida faqat 1 xabar ===
+        # === DEDUP: xuddi shu fayl + k uchun 2 daqiqa ichida faqat 1 xabar ===
         # (muarrir tashqi pikselni 2-4 marta yuklashi mumkin — bitta xabar yetarli)
+        # IP kalitga kirmaydi (NAT havuzi har so'rovda boshqa IP beradi)
         k = q("k")
-        dedup_key = (ip, doc, k) if k else (ip, doc)
+        dedup_key = (doc, k) if k else (doc,)
         now_ts = time.time()
         with _DEDUP_LOCK:
             _last = _DEDUP.get(dedup_key)
