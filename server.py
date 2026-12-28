@@ -31,7 +31,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "5.0"
+VERSION = "5.1"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
