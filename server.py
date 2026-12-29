@@ -32,7 +32,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "5.4"
+VERSION = "5.5"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -218,6 +218,17 @@ def parse_user_agent(ua):
     """User-Agent'dan qurilma, OS, brauzer — imkon qadar aniq."""
     info = {"os": "?", "brauzer": "?", "qurilma": "?", "versiya": "?"}
     ua_l = ua.lower()
+
+    if "libreoffice" in ua_l:
+        # LO'ning haqiqiy UA'si OS ma'lumotini bermaydi:
+        # "LibreOffice 26.8.3.1 denylistedbackend/... OpenSSL/..."
+        m = re.search(r"libreoffice\s*([\d.]+)", ua_l)
+        ver = m.group(1) if m else ""
+        info["os"] = "Linux yoki Windows (LibreOffice ichida)"
+        info["brauzer"] = "LibreOffice" + (" " + ver if ver else "")
+        info["qurilma"] = "Kompyuter"
+        info["versiya"] = ""
+        return info
 
     if "ms-office" in ua_l or "msoffice" in ua_l:
         info["os"] = "Windows (Word ichida)"
