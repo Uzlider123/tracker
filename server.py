@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Tracker server: /api/img?doc=... so'rovini Telegramga yuboradi.
+Tracker server (Windows + Linux): /api/img?doc=... so'rovini Telegramga yuboradi.
+Hujjat: Hisobot_yakuniy.docx — Word/LibreOffice ochilganda tashqi 1x1 piksel
+serverga so'rov yuboradi, ma'lumotlar Telegramga boradi.
+
 Qo'shimcha:
   /api/stats       — barcha tashriflar statistikasi (HTML)
-  /api/map.png     — oxirgi GPS nuqtasi xarita rasmi (Telegramga yuboriladi)
   /api/report      — kunlik hisobot (Telegramga yuboriladi)
   /api/debug       — holat tekshiruvi
 
@@ -13,7 +15,6 @@ Ishlatish: TG_TOKEN=... TG_CHAT_ID=... python3 server.py
 import os
 import json
 import re
-import io
 import time
 import threading
 import urllib.request
@@ -31,7 +32,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "5.3"
+VERSION = "5.4"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -73,11 +74,6 @@ def reverse_dns(ip):
         return socket.gethostbyaddr(ip)[0]
     except Exception:
         return ""
-
-
-def is_private_ip(ip):
-    """Lokal/maxfiy IP emasligini tekshirish."""
-    return not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.|169\.254\.|0:\/\/|::1)", ip)
 
 
 # --- GEO KESH va PARALLEL API ---
@@ -209,20 +205,13 @@ VPN_ASN_ONLAYNER = {
 }
 
 
-def detect_vpn(tz_ip, tz_browser, asn=None):
-    """VPN aniqlash: (1) IP zonasi != brauzer zonasi, (2) ASN ma'lum VPN/datacenter host bo'lsa,
-    (3) IP geo'si 'VPN' yoki 'Proxy' deb ko'rsatgan bo'lsa."""
+def detect_vpn(tz_ip, asn=None):
+    """VPN aniqlash: ASN ma'lum VPN/datacenter host bo'lsa yoki
+    IP geo'si 'VPN' yoki 'Proxy' deb ko'rsatgan bo'lsa."""
     reasons = []
-    if tz_ip not in ("?", None, "") and tz_browser not in ("?", "", None):
-        if tz_ip != tz_browser:
-            reasons.append("IP zonasi ≠ brauzer zonasi")
     if asn and asn.strip() in VPN_ASN_ONLAYNER:
         reasons.append(f"ASN datacenter/VPN: {VPN_ASN_ONLAYNER[asn.strip()]}")
     return reasons
-
-
-def asn_is_vpn(asn):
-    return bool(asn and asn.strip() in VPN_ASN_ONLAYNER)
 
 
 def parse_user_agent(ua):
@@ -292,110 +281,16 @@ def parse_user_agent(ua):
     return info
 
 
-def fetch(url, headers=None, timeout=5):
-    """HTTP GET — User-Agent bilan (OSM ba'zi IP'lardan UA'siz so'rovni 403 qiladi)."""
-    req = urllib.request.Request(url, headers=headers or {
-        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 TrackerBot/5.0"
-    })
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
-
-
-def make_map_png(lat, lon):
-    """Joylashuvni ko'rsatadigan xarita PNG — bir nechta manba bilan zaxira."""
-    import math
-    # 1-usul: OSM tile (3x3), UA bilan
-    try:
-        zoom = 13
-        n = 2 ** zoom
-        x = int((lon + 180.0) / 360.0 * n)
-        y = int((1 - math.asin(math.tan(math.radians(lat))) / math.pi) / 2 * n)
-        tiles = []
-        for dx in range(-1, 2):
-            for dy in range(-1, 2):
-                try:
-                    tiles.append(fetch(f"https://tile.openstreetmap.org/{zoom}/{x + dx}/{y + dy}.png"))
-                except Exception:
-                    tiles.append(None)
-        if any(tiles):
-            try:
-                from PIL import Image
-                imgs = [Image.open(io.BytesIO(t)) if t else None for t in tiles]
-                if all(imgs):
-                    canvas = Image.new("RGB", (768, 768))
-                    i = 0
-                    for row in range(3):
-                        for col in range(3):
-                            if imgs[i]:
-                                canvas.paste(imgs[i], (col * 256, row * 256))
-                            i += 1
-                    from PIL import ImageDraw
-                    d = ImageDraw.Draw(canvas)
-                    cx, cy, r = 384, 384, 8
-                    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 0, 0), outline=(255, 255, 255))
-                    buf = io.BytesIO()
-                    canvas.save(buf, format="PNG")
-                    return buf.getvalue()
-            except ImportError:
-                for t in tiles:
-                    if t:
-                        return t
-    except Exception:
-        pass
-    # 2-usul: Wikimedia static map (OSM'ga o'xshash, boshqa server)
-    try:
-        zoom = 12
-        n = 2 ** zoom
-        x = int((lon + 180.0) / 360.0 * n)
-        y = int((1 - math.asin(math.tan(math.radians(lat))) / math.pi) / 2 * n)
-        png = fetch(f"https://maps.wikimedia.org/osm/{zoom}/{x}/{y}.png")
-        return png
-    except Exception:
-        pass
-    # 3-usul: PIL bo'lmasa va tile ishlamasa — oddiy rangli PNG (joylashuv matn bilan)
-    try:
-        from PIL import Image, ImageDraw
-        img = Image.new("RGB", (400, 200), (230, 240, 250))
-        d = ImageDraw.Draw(img)
-        d.rectangle([10, 10, 390, 190], outline=(26, 62, 110), width=2)
-        d.text((20, 30), f"Joylashuv: {lat:.4f}, {lon:.4f}", fill=(26, 62, 110))
-        d.ellipse([190, 90, 210, 110], fill=(255, 0, 0))
-        d.text((20, 120), "Xarita manbasi vaqtincha mavjud emas", fill=(100, 100, 100))
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        return buf.getvalue()
-    except Exception:
-        return None
-
-
-def send_telegram(text, photo_path=None):
-    """Telegramga xabar (ixtiyoriy rasm bilan)."""
+def send_telegram(text):
+    """Telegramga matn xabar."""
     global LAST_TG_RESULT
     try:
-        if photo_path and os.path.exists(photo_path):
-            import mimetypes
-            boundary = "----TrackerBoundary"
-            body = (
-                f"--{boundary}\r\n"
-                f'Content-Disposition: form-data; name="chat_id"\r\n\r\n{CHAT_ID}\r\n'
-                f"--{boundary}\r\n"
-                f'Content-Disposition: form-data; name="caption"\r\n\r\n{text}\r\n'
-                f"--{boundary}\r\n"
-                f'Content-Disposition: form-data; name="photo"; filename="map.png"\r\n'
-                f"Content-Type: image/png\r\n\r\n"
-            ).encode() + open(photo_path, "rb").read() + f"\r\n--{boundary}--\r\n".encode()
-            req = urllib.request.Request(
-                f"https://api.telegram.org/bot{TOKEN}/sendPhoto",
-                data=body,
-                headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-            )
-        else:
-            data = json.dumps({"chat_id": CHAT_ID, "text": text}).encode()
-            req = urllib.request.Request(
-                f"https://api.telegram.org/bot{TOKEN}/sendMessage",
-                data=data,
-                headers={"Content-Type": "application/json"},
-            )
+        data = json.dumps({"chat_id": CHAT_ID, "text": text}).encode()
+        req = urllib.request.Request(
+            f"https://api.telegram.org/bot{TOKEN}/sendMessage",
+            data=data,
+            headers={"Content-Type": "application/json"},
+        )
         resp = json.loads(urllib.request.urlopen(req, timeout=10).read())
         LAST_TG_RESULT = "OK" if resp.get("ok") else f"ERROR: {resp}"
     except Exception as e:
@@ -460,28 +355,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, text.encode(), "text/plain; charset=utf-8")
             return
 
-        # QR/QR-kod sahifasi — ochilganda /api/img orqali kuzatuvni amalga oshiradi
-        if u.path in ("/", "/qr", "/api/qr"):
-            html = (
-                "<!DOCTYPE html><html lang='uz'><head><meta charset='utf-8'>"
-                "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-                "<title>Yuklanmoqda…</title></head><body style='font-family:sans-serif;"
-                "text-align:center;padding-top:80px'><h2>📄 Sahifa yuklanmoqda…</h2></body></html>"
-                "<script>"
-                "var p=new URLSearchParams(location.search);"
-                "p.set('src','QR-sahifa');p.set('dev',navigator.userAgent.slice(0,60));"
-                "p.set('bl',(navigator.language||'?')+'|'+Intl.DateTimeFormat().resolvedOptions().timeZone);"
-                "p.set('scr',screen.width+'x'+screen.height);"
-                "fetch('/api/img?'+p).catch(function(){});"
-                "if(navigator.geolocation){navigator.geolocation.getCurrentPosition(function(pos){"
-                "p.set('gps',pos.coords.latitude+','+pos.coords.longitude);"
-                "p.set('acc','+'+Math.round(pos.coords.accuracy)+'m');"
-                "fetch('/api/img?'+p).catch(function(){});},function(){});}"
-                "</script>"
-            ).encode()
-            self._send(200, html, "text/html; charset=utf-8")
-            return
-
         if u.path != "/api/img":
             self.send_response(404)
             self.end_headers()
@@ -498,12 +371,6 @@ class Handler(BaseHTTPRequestHandler):
             ip = self.client_address[0]
         lang = self.headers.get("Accept-Language", "N/A")
         referer = self.headers.get("Referer", "")[:200]
-        # Piksel yuklanganda qo'shimcha HTTP sarlavhalari (aniqroq manba)
-        sec_mobile = self.headers.get("Sec-CH-UA-Mobile", "")
-        sec_platform = self.headers.get("Sec-CH-UA-Platform", "")
-        sec_ua = self.headers.get("Sec-CH-UA", "")
-        dnt = self.headers.get("DNT", "")
-        encoding = self.headers.get("Accept-Encoding", "")[:80]
         # Foydalanuvchi qurilmasining chiquvchi (epsiztik) porti
         cliport = self.client_address[1] if self.client_address else "?"
 
@@ -535,53 +402,18 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
 
-        # Brauzer JavaScriptidan kelgan ma'lumotlar
-        gps = q("gps")
-        manba = q("src")
-        aniqlik = q("acc")
-        nuqtalar = q("n")
-        device = q("dev")
-        bl = q("bl")           # "til|vaqt zonasi" (brauzer)
-        scr = q("scr")         # ekran "1920x1080"
-        net = q("net")         # tarmoq turi "4g/wifi"
-        mb = q("mb")           # downlink Mb/s
-        rtt = q("rtt")         # tarmoq kechikishi ms
-        ck = q("ck")           # cookie bor/yo'q
-        rip = q("rip")         # WebRTC orqali topilgan HAQIQIY (lokal) IP — VPN'dan mustaqil
-        ripgeo = q("rg")       # real IP geo natijasi (brauzer yuborgan bo'lsa)
-        acc_m = None
-        if aniqlik:
-            m = re.search(r"(\d+)", aniqlik)
-            if m:
-                acc_m = int(m.group(1))
-
         dev = parse_user_agent(ua)
         city, country, lat, lon, tz, isp, asn, vpn_flag = get_ip_geo(ip)
 
-        # VPN tekshiruvi: IP zonasi vs brauzer zonasi + ASN (VPN/datacenter)
-        tz_b = ""
-        if bl and "|" in bl:
-            tz_b = bl.split("|", 1)[1]
-        vpn_reasons = detect_vpn(tz, tz_b, asn)
+        # VPN tekshiruvi: ASN ma'lum VPN/datacenter host bo'lsa
+        vpn_reasons = detect_vpn(tz, asn)
         # Geo API "vpn/proxy" deb belgilagan bo'lsa — qo'shimcha dalil
         if vpn_flag:
             vpn_reasons.append(f"Geo API: {vpn_flag}")
-        # WebRTC real IP kelgan bo'lsa — VPN bo'lsa ham haqiqiy IP ma'lumotlarini ko'rsatish
-        real_ip = rip if rip else None
         if vpn_reasons:
             vpn_line = "🛡 VPN: ISHLATILGAN ⚠️ (" + "; ".join(vpn_reasons) + ")"
         else:
             vpn_line = None
-
-        gps_lat = gps_lon = None
-        if gps:
-            try:
-                parts = gps.split(",")
-                gps_lat, gps_lon = float(parts[0]), float(parts[1])
-            except Exception:
-                pass
-        final_lat, final_lon = (gps_lat, gps_lon) if gps_lat is not None else (lat, lon)
-        source = manba if manba else ("GPS" if gps_lat is not None else "IP")
 
         now = datetime.now(UZT)
         # Reverse DNS — IP ning host nomi (provayder ko'pincha o'z nomini yozadi)
@@ -591,79 +423,23 @@ class Handler(BaseHTTPRequestHandler):
         if dev.get('versiya') and dev['versiya'] != "?":
             dev_line += f" | {dev['versiya']}"
         lines = [
-            f"📱 Device: {dev['qurilma']}" + (f" ({device})" if device else ""),
+            f"📱 Qurilma: {dev['qurilma']}",
             f"📄 Hujjat: {doc}",
-            f"💻 Android/WinOS: {dev_line}",
+            f"💻 Tizim: {dev_line}",
             f"🖥 User-Agent: {ua[:120]}",
             f"🌍 Public IP: {ip}" + (f" (PTR: {ptr})" if ptr else ""),
             f"🔌 Port: {cliport}",
         ]
         if vpn_line:
             lines.append(vpn_line)
-        # WebRTC orqali topilgan haqiqiy IP (VPN'dan mustaqil, eng aniq manba)
-        if real_ip:
-            lines.append(f"🔒 Haqiqiy IP: {real_ip}")
-            # Real IP uchun geo — brauzer bergan bo'lsa
-            if ripgeo:
-                lines.append(f"🔒 Real IP geo: {ripgeo}")
-            else:
-                # Server tomonidan real IP ni geo qilish (lokal IP bo'lsa keraksiz)
-                if not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)", real_ip):
-                    try:
-                        c2, co2, la2, lo2, tz2, isp2, as2, vf2 = get_ip_geo(real_ip)
-                        if c2 != "?":
-                            lines.append(f"🔒 Real IP joylashuv: {c2}, {co2} | Provayder: {isp2} | Zona: {tz2}")
-                            if la2 is not None:
-                                lines.append(f"🔒 Real IP koordinatalari: {la2}, {lo2}")
-                                lines.append(f"🔒 Real IP xarita: https://maps.google.com/?q={la2},{lo2}")
-                    except Exception:
-                        pass
         if city != "?":
             lines.append(f"🌐 IP lokatsiya: {city}, {country}")
-            if lat is not None:
-                lines.append(f"🌐 IP koordinatalari: {lat}, {lon}")
-        if final_lat is not None:
-            if source == "GPS":
-                lines.append(f"📍 Joylashuv: {final_lat:.5f}, {final_lon:.5f}")
-                lines.append("📡 Manba: GPS (qurilma)")
-                if aniqlik:
-                    lines.append(f"🎯 Aniqlik: {aniqlik}")
-                if nuqtalar:
-                    lines.append(f"📊 GPS nuqtalari: {nuqtalar}")
-            else:
-                lines.append(f"📍 Joylashuv: {final_lat:.5f}, {final_lon:.5f}")
-                lines.append("📡 Manba: IP (IP-manzildan hisoblandi)")
-            lines.append(f"🧭 DMS: {format_dms(final_lat, final_lon)}")
-            lines.append(f"🗺 Xarita: https://maps.google.com/?q={final_lat:.5f},{final_lon:.5f}")
+        if lat is not None:
+            lines.append(f"📍 Joylashuv: {lat:.5f}, {lon:.5f}")
+            lines.append("📡 Manba: IP (IP-manzildan hisoblandi)")
+            lines.append(f"🧭 DMS: {format_dms(lat, lon)}")
+            lines.append(f"🗺 Xarita: https://maps.google.com/?q={lat:.5f},{lon:.5f}")
         lines.append(f"🕰 Vaqt zonasi: {tz}")
-        if bl and "|" in bl:
-            til_b, tz_b = bl.split("|", 1)
-            if tz_b and tz_b not in ("?", ""):
-                lines.append(f"🌍 Brauzer zonasi: {tz_b} | Til: {til_b}")
-        if scr:
-            lines.append(f"🖥 Ekran: {scr}")
-        elif sec_mobile:
-            # Ekran o'lchami JS'siz kelganda — UA/platforma orqali taxminiy daraja
-            plat = sec_platform.strip('"') if sec_platform else ""
-            if "1" in sec_mobile:
-                lines.append(f"🖥 Ekran: Mobil ({plat or 'noma\'lum'}) — zichlik/DP o'lchami faqat JS bilan aniq")
-            else:
-                lines.append("🖥 Ekran: Desktop — piksl o'lchami faqat JS bilan aniq")
-        if net:
-            tarmoq = net
-            if mb:
-                tarmoq += f" ({mb} Mb/s"
-                if rtt:
-                    tarmoq += f", RTT {rtt} ms"
-                tarmoq += ")"
-            lines.append(f"📡 Tarmoq turi: {tarmoq}")
-        if ck == "1":
-            lines.append("🍪 Cookie: yoqilgan (takroriy tashrif)")
-        # Client Hints (zamonaviy brauzerlar yuborsa — aniq platforma)
-        if sec_mobile or sec_platform:
-            plat = sec_platform.strip('"') if sec_platform else ""
-            mob = "mobil" if "1" in sec_mobile else ("desktop" if sec_mobile else "")
-            lines.append(f"📲 Client Hints: Platforma: {plat or '?'} | {mob or '?'}")
         lines.append(f"📶 Provayder: {isp} ({asn})")
         uz_months = ["yanvar", "fevral", "mart", "aprel", "may", "iyun",
                      "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"]
@@ -688,12 +464,12 @@ class Handler(BaseHTTPRequestHandler):
             "city": city,
             "country": country,
             "device_os": f"{dev['os']}",
-            "loc": f"{final_lat:.4f},{final_lon:.4f}" if final_lat is not None else "noma'lum",
+            "loc": f"{lat:.4f},{lon:.4f}" if lat is not None else "noma'lum",
         })
         del VISITS[MAX_VISITS:]
 
-        # Asosiy xabar — tez yuborish (rasm siz, faqat matn)
-        def send_async(text, with_map):
+        # Asosiy xabar — fon qo'shimchasida yuborish (HTTP javobi tez qaytadi)
+        def send_async(text):
             global LAST_TG_RESULT
             try:
                 send_telegram(text)
@@ -701,8 +477,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 LAST_TG_RESULT = f"EXCEPTION: {e}"
 
-        threading.Thread(target=send_async, args=(msg, False), daemon=True).start()
-        print(f"Telegram: yuborilmoqda | doc={doc} | ip={ip} | GPS={'ha' if gps_lat is not None else 'yo\'q'}")
+        threading.Thread(target=send_async, args=(msg,), daemon=True).start()
+        print(f"Telegram: yuborilmoqda | doc={doc} | ip={ip}")
 
         self._send(
             200, GIF, "image/gif",

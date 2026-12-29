@@ -1,1 +1,2 @@
-Pillow>=10.0.0
+# Server faqat Python standart kutubxonasidan foydalanadi (urllib, http.server, json).
+# Qo'shimcha paketlar kerak emas.
