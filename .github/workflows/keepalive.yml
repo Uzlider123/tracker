@@ -1,0 +1,11 @@
+name: Keep-alive
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch: {}
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping tracker
+        run: curl -sf --max-time 90 https://tracker-w2aw.onrender.com/api/debug || true
