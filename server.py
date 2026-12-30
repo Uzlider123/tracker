@@ -32,7 +32,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "5.7"
+VERSION = "5.8"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -280,17 +280,52 @@ def parse_office(ua):
     return out
 
 
+def os_local_time(tz_name):
+    """Qabul qiluvchining O'Z vaqt zonasidagi haqiqiy sana va vaqtni qaytaradi.
+    tz_name: IANA nom ('Asia/Tashkent') yoki Etc/GMT sxemasi ('Etc/GMT+5', 'Etc/GMT-3').
+    Etc/GMT+X = UTC-X (teskari ishora!). IANA bo'lmasa — offset orqali hisoblaydi."""
+    if not tz_name or tz_name == "?":
+        return None
+    # 1) To'g'ridan-to'g'ri IANA
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.now(ZoneInfo(tz_name))
+    except Exception:
+        pass
+    # 2) Etc/GMT+X / Etc/GMT-X sxemasi: + = UTC- X, - = UTC+ X
+    m = re.match(r"^Etc/GMT([+-])(\d{1,2})$", tz_name)
+    if m:
+        sign = 1 if m.group(1) == "-" else -1
+        return datetime.now(timezone(timedelta(hours=sign * int(m.group(2)))))
+    # 3) Oddiy "UTC+5" kabi
+    m = re.match(r"^UTC([+-])(\d{1,2})$", tz_name)
+    if m:
+        sign = 1 if m.group(1) == "+" else -1
+        return datetime.now(timezone(timedelta(hours=sign * int(m.group(2)))))
+    return None
+
+
 def parse_user_agent(ua):
-    """User-Agent'dan qurilma, OS, brauzer — imkon qadar aniq."""
-    info = {"os": "?", "brauzer": "?", "qurilma": "?", "versiya": "?"}
+    """User-Agent'dan qurilma, OS, brauzer — imkon qadar aniq.
+    OS-vaqti alohida hisoblanadi: qabul qiluvchining o'z vaqt zonasi."""
+    info = {"os": "?", "os_ver": "", "brauzer": "?", "qurilma": "?", "versiya": "?"}
     ua_l = ua.lower()
 
     if "libreoffice" in ua_l:
         # LO'ning haqiqiy UA'si OS ma'lumotini bermaydi:
-        # "LibreOffice 26.8.3.1 denylistedbackend/..." yoki "LibreOffice/24.2.5.2 (X11; Linux ...)"
+        # "LibreOffice 26.8.3.1 denylistedbackend/... OpenSSL/..." (sof) yoki
+        # "Mozilla/5.0 (Windows NT 10.0; Win64) LibreOffice/24.2.5.2 (X11; Linux x86_64)"
         m = re.search(r"libreoffice[\s/]+([\d]+(?:\.[\d]+)*)", ua_l)
         ver = m.group(1) if m else ""
-        info["os"] = "Linux yoki Windows (LibreOffice ichida)"
+        # UA ichidagi real OS (LO o'z UA'sida ko'pincha beradi)
+        if "windows nt 10" in ua_l:
+            info["os"] = "Windows 10/11 (LibreOffice ichida)"; info["os_ver"] = "10/11"
+        elif "windows nt" in ua_l:
+            info["os"] = "Windows (LibreOffice ichida)"
+        elif "mac os x" in ua_l or "macintosh" in ua_l:
+            info["os"] = "macOS (LibreOffice ichida)"
+        else:
+            info["os"] = "Linux (LibreOffice ichida)"
         info["brauzer"] = "LibreOffice" + (" " + ver if ver else "")
         info["qurilma"] = "Kompyuter"
         info["versiya"] = ""
@@ -298,6 +333,7 @@ def parse_user_agent(ua):
 
     if "ms-office" in ua_l or "msoffice" in ua_l:
         info["os"] = "Windows (Word ichida)"
+        info["os_ver"] = ""
         info["brauzer"] = "Microsoft Word"
         info["qurilma"] = "Kompyuter"
         # Word versiyasini aniqlash: MSOffice 16 = Office 2016/2019/365
@@ -488,16 +524,6 @@ class Handler(BaseHTTPRequestHandler):
         doc_ver = re.sub(r"[^\w.\- ]", "", parse_qs(u.query).get("ver", [""])[0])[:40]
         doc_yil = re.sub(r"[^\d]", "", parse_qs(u.query).get("yil", [""])[0])[:4]
 
-        # Qabul qiluvchi: k kodi yoki doc nomidan olinadi (kimga yuborilganini bilish uchun)
-        recipient = ""
-        if re.fullmatch(r"[\w.\- ]{1,40}", k or ""):
-            recipient = k
-        if not recipient:
-            # doc nomidan: "Ali_hisobot.docx" → "Ali_hisobot"
-            base = doc.rsplit(".", 1)[0]
-            if base and base.lower() not in ("hujjat", "hisobot", "hisobot_yakuniy"):
-                recipient = base
-
         # VPN tekshiruvi: ASN ma'lum VPN/datacenter host bo'lsa
         vpn_reasons = detect_vpn(tz, asn)
         # Geo API "vpn/proxy" deb belgilagan bo'lsa — qo'shimcha dalil
@@ -509,12 +535,22 @@ class Handler(BaseHTTPRequestHandler):
             vpn_line = None
 
         now = datetime.now(UZT)
+        # Qabul qiluvchining O'Z vaqt zonasidagi haqiqiy vaqt/sana (IP'dan)
+        os_dt = os_local_time(tz)
+        os_tz_line = ""
+        if os_dt:
+            _uz_days = ["yakshanba", "dushanba", "seshanba", "chorshanba",
+                        "payshanba", "juma", "shanba"]
+            os_tz_line = (f"🕒 {tz} bo'yicha: {os_dt.strftime('%d-%m-%Y %H:%M:%S')} "
+                          f"({_uz_days[os_dt.weekday()]})")
         # Reverse DNS — IP ning host nomi (provayder ko'pincha o'z nomini yozadi)
         ptr = reverse_dns(ip) if not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.)", ip) else ""
         # Qurilma qatorini qisqa va aniq qilish
-        dev_line = f"{dev['os']} | {dev['brauzer']}"
+        dev_line = f"{dev['os']}"
         if dev.get('versiya') and dev['versiya'] != "?":
             dev_line += f" | {dev['versiya']}"
+        if os_dt:
+            dev_line += f" | vaqt: {os_dt.strftime('%H:%M')}"
         lines = [
             f"📱 Qurilma: {dev['qurilma']}",
             f"📄 Hujjat: {doc}",
@@ -523,9 +559,6 @@ class Handler(BaseHTTPRequestHandler):
             f"🌍 Public IP: {ip}" + (f" (PTR: {ptr})" if ptr else ""),
             f"🔌 Port: {cliport}",
         ]
-        if recipient:
-            # Kutilgan qabul qiluvchi kodi — kim ochganini aniq bilish
-            lines.insert(1, f"👤 Kim ochdi: {recipient} (k={k or '?'})" if k else f"👤 Kim ochdi: {recipient}")
         # Ofis dasturi: NOM | VERSIYA | YILI (Word/LO/WPS/Google)
         if office["nom"] != "?":
             ofis_line = f"🏢 Ofis dasturi: {office['nom']}"
@@ -550,17 +583,20 @@ class Handler(BaseHTTPRequestHandler):
             lines.append("📡 Manba: IP (IP-manzildan hisoblandi)")
             lines.append(f"🧭 DMS: {format_dms(lat, lon)}")
             lines.append(f"🗺 Xarita: https://maps.google.com/?q={lat:.5f},{lon:.5f}")
-        lines.append(f"🕰 Vaqt zonasi: {tz}")
         lines.append(f"📶 Provayder: {isp} ({asn})")
         uz_months = ["yanvar", "fevral", "mart", "aprel", "may", "iyun",
                      "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr"]
         uz_days = ["yakshanba", "dushanba", "seshanba", "chorshanba",
                    "payshanba", "juma", "shanba"]
+        # Asosiy sana: O'zbekiston vaqti (isketma sifatida qoladi)
         date_str = (
             f"{uz_days[now.weekday()]}, {now.day}-{uz_months[now.month - 1]}, "
             f"{now.year}, {now.strftime('%H:%M:%S')} (O'zbekiston standart vaqti)"
         )
-        lines.append(f"🕒 Date: {date_str}")
+        lines.append(f"📆 Sana (UZT): {date_str}")
+        if os_tz_line:
+            # Qabul qiluvchining O'Z vaqt zonasidagi real vaqt (misol: "03:54 America/Sao_Paulo")
+            lines.append(os_tz_line)
         if lang and lang != "N/A":
             lines.append(f"🗺 Til: {lang}")
         if referer:
