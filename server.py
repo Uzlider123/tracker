@@ -497,9 +497,11 @@ class Handler(BaseHTTPRequestHandler):
         # Foydalanuvchi qurilmasining chiquvchi (epsiztik) porti
         cliport = self.client_address[1] if self.client_address else "?"
         # KOMPYUTERDAN KELGAN HAQIQIY VAQT (eng ishonchli manba):
-        #   Word:  If-Modified-Since sarlavhasi (fayl ochilish vaqti — tekshirilgan)
-        #   LO/WPS/Google: Date sarlavhasi (LO 26.8.3 da YO'Q — tekshirildi; kelsa ishlaydi)
-        #   Zaxira: IP vaqt zonasi (pastda os_local_time(tz))
+        #   Tekshirilgan: Word 16 (MSOffice 16) If-Modified-Since YUBORMAYDI (lokal test)
+        #                 LO 26.8.3 Date/If-Modified-Since YUBORMAYDI (lokal test)
+        #   Kelsa ishlaydi: Date / If-Modified-Since / X-Client-Time — har qanday
+        #                 dastur yuborsa, kompyuter vaqti olinadi.
+        #   Zaxira: IP vaqt zonasi (NAT/VPN bo'lsa aldab chiqishi mumkin)
         client_dt = None
         for hdr in ("If-Modified-Since", "Date"):
             raw = self.headers.get(hdr)
@@ -583,7 +585,8 @@ class Handler(BaseHTTPRequestHandler):
             if os_dt:
                 _uz_days = ["yakshanba", "dushanba", "seshanba", "chorshanba",
                             "payshanba", "juma", "shanba"]
-                os_tz_line = (f"🕒 {tz} bo'yicha: {os_dt.strftime('%d-%m-%Y %H:%M:%S')} "
+                # IP vaqt zonasi — NAT/VPN bo'lsa aldab chiqishi mumkin
+                os_tz_line = (f"🕒 {tz} bo'yicha (IP manba): {os_dt.strftime('%d-%m-%Y %H:%M:%S')} "
                               f"({_uz_days[os_dt.weekday()]})")
         # Reverse DNS — IP ning host nomi (provayder ko'pincha o'z nomini yozadi)
         ptr = reverse_dns(ip) if not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.)", ip) else ""
