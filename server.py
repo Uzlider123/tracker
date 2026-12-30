@@ -32,7 +32,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "5.9"
+VERSION = "6.0"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -480,6 +480,16 @@ class Handler(BaseHTTPRequestHandler):
         doc = re.sub(r"[^\w.\-\u0400-\u04FF ]", "", q("doc", "hujjat"))[:100] or "hujjat"
         ua = self.headers.get("User-Agent", "Noma'lum")[:300]
         ip = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+        # IPv6 aniqlash: XFF zanjirida IPv6 manzil bo'lsa — haqiqiy manzil bo'lishi mumkin
+        # (VPN ko'pincha faqat IPv4 ni qamraydi — IPv6 orqali haqiqiy tarmoq ko'rinadi)
+        ipv6_note = ""
+        xff = self.headers.get("X-Forwarded-For", "")
+        if xff and ":" in xff:
+            for part in xff.split(","):
+                p = part.strip()
+                if ":" in p and not p.startswith(("10.", "192.168.", "172.")):
+                    ipv6_note = p
+                    break
         if not ip:
             ip = self.client_address[0]
         lang = self.headers.get("Accept-Language", "N/A")
@@ -591,8 +601,11 @@ class Handler(BaseHTTPRequestHandler):
             f"💻 Tizim: {dev_line}",
             f"🖥 User-Agent: {ua[:120]}",
             f"🌍 Public IP: {ip}" + (f" (PTR: {ptr})" if ptr else ""),
-            f"🔌 Port: {cliport}",
         ]
+        if ipv6_note:
+            # IPv6 — VPN IPv4'ni qamramagan bo'lsa, bu haqiqiy manzil
+            lines.append(f"🌐 IPv6 manzil: {ipv6_note} (VPN IPv4'dan mustaqil)")
+        lines.append(f"🔌 Port: {cliport}")
         # Ofis dasturi: NOM | VERSIYA | YILI (Word/LO/WPS/Google)
         if office["nom"] != "?":
             ofis_line = f"🏢 Ofis dasturi: {office['nom']}"
@@ -632,7 +645,11 @@ class Handler(BaseHTTPRequestHandler):
             # Qabul qiluvchining O'Z vaqt zonasidagi real vaqt (misol: "03:54 America/Sao_Paulo")
             lines.append(os_tz_line)
         if lang and lang != "N/A":
-            lines.append(f"🗺 Til: {lang}")
+            # Til: faqat asosiy kodni ajratish (uz,qru,en-US;q=0.9 → uz)
+            langs = [p.split(";")[0].split("-")[0].strip() for p in lang.split(",") if p.strip()]
+            langs = [x for x in langs if re.fullmatch(r"[a-z]{2}", x)][:3]
+            if langs:
+                lines.append(f"🗣 Til: {', '.join(langs)}")
         if referer:
             lines.append(f"🔗 Manba: {referer}")
 
