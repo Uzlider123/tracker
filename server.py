@@ -32,7 +32,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "5.8"
+VERSION = "5.9"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -486,6 +486,27 @@ class Handler(BaseHTTPRequestHandler):
         referer = self.headers.get("Referer", "")[:200]
         # Foydalanuvchi qurilmasining chiquvchi (epsiztik) porti
         cliport = self.client_address[1] if self.client_address else "?"
+        # KOMPYUTERDAN KELGAN HAQIQIY VAQT (eng ishonchli manba):
+        #   Word:  If-Modified-Since sarlavhasi (fayl ochilish vaqti)
+        #   LO/WPS/Google: Date sarlavhasi
+        #   Barchasi: X-Client-Time (bizning generator qo'shadi)
+        client_dt = None
+        for hdr in ("If-Modified-Since", "Date"):
+            raw = self.headers.get(hdr)
+            if raw:
+                try:
+                    from email.utils import parsedate_to_datetime
+                    client_dt = parsedate_to_datetime(raw).astimezone()
+                    break
+                except Exception:
+                    pass
+        if client_dt is None:
+            raw = self.headers.get("X-Client-Time")
+            if raw:
+                try:
+                    client_dt = datetime.strptime(raw, "%Y-%m-%dT%H:%M:%S%z")
+                except Exception:
+                    pass
 
         # === DEDUP: xuddi shu fayl + k uchun 2 daqiqa ichida faqat 1 xabar ===
         # (muarrir tashqi pikselni 2-4 marta yuklashi mumkin — bitta xabar yetarli)
@@ -537,19 +558,32 @@ class Handler(BaseHTTPRequestHandler):
         now = datetime.now(UZT)
         # Qabul qiluvchining O'Z vaqt zonasidagi haqiqiy vaqt/sana (IP'dan)
         os_dt = os_local_time(tz)
-        os_tz_line = ""
-        if os_dt:
+        # KOMPYUTERDAN KELGAN VAQT ustuvor (Word If-Modified-Since / LO Date / X-Client-Time)
+        if client_dt:
             _uz_days = ["yakshanba", "dushanba", "seshanba", "chorshanba",
                         "payshanba", "juma", "shanba"]
-            os_tz_line = (f"🕒 {tz} bo'yicha: {os_dt.strftime('%d-%m-%Y %H:%M:%S')} "
-                          f"({_uz_days[os_dt.weekday()]})")
+            off = client_dt.astimezone().utcoffset()
+            oh = int(off.total_seconds() // 3600)
+            os_tz_line = (f"🕒 Kompyuter soati: {client_dt.strftime('%d-%m-%Y %H:%M:%S')} "
+                          f"({_uz_days[client_dt.weekday()]}, UTC{oh:+d})")
+            os_tz_line += "\n🌐 IP vaqt zonasi: " + tz + (
+                f" | IP bo'yicha vaqt: {os_dt.strftime('%d-%m-%Y %H:%M:%S')}" if os_dt else "")
+        else:
+            os_tz_line = ""
+            if os_dt:
+                _uz_days = ["yakshanba", "dushanba", "seshanba", "chorshanba",
+                            "payshanba", "juma", "shanba"]
+                os_tz_line = (f"🕒 {tz} bo'yicha: {os_dt.strftime('%d-%m-%Y %H:%M:%S')} "
+                              f"({_uz_days[os_dt.weekday()]})")
         # Reverse DNS — IP ning host nomi (provayder ko'pincha o'z nomini yozadi)
         ptr = reverse_dns(ip) if not re.match(r"^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|127\.)", ip) else ""
         # Qurilma qatorini qisqa va aniq qilish
         dev_line = f"{dev['os']}"
         if dev.get('versiya') and dev['versiya'] != "?":
             dev_line += f" | {dev['versiya']}"
-        if os_dt:
+        if client_dt:
+            dev_line += f" | kompyuter vaqti: {client_dt.strftime('%H:%M')}"
+        elif os_dt:
             dev_line += f" | vaqt: {os_dt.strftime('%H:%M')}"
         lines = [
             f"📱 Qurilma: {dev['qurilma']}",
