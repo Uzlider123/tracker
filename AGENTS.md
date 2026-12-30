@@ -6,7 +6,12 @@ piksel serverga so'rov yuboradi, ma'lumotlar Telegram botiga (@GaniGaniGanibot) 
 ## Arxitektura
 
 - `server.py` — Python standart kutubxonasi (ThreadingHTTPServer, urllib). Bootstrap: `TG_TOKEN`, `TG_CHAT_ID`, `PORT` env.
-- `make_full_docx.py` — hujjat generatori: `argv[1]=OUT, argv[2]=SERVER_URL`. rId6 (ichki piksel) + rId100 (tashqi r:link piksel).
+- `make_full_docx.py` — hujjat generatori: `argv[1]=OUT, argv[2]=SERVER_URL,
+  argv[3]="ISIM:kodi", argv[4]="turi|versiya|yil"`. rId6 (ichki piksel) +
+  rId100 (tashqi r:link piksel). URL'ga `turi,ver,yil` parametrlari qo'shiladi.
+- `server.py parse_office()` — UA'dan ofis dasturi: Word (MSOffice 12-16 → 2007-365),
+  LibreOffice (YY.MM versiyasi → chiqish yili), WPS, Google Docs, OpenOffice.
+  Telegram xabarida: "🏢 Ofis dasturi: NOM | VERSIYA | YIL" qatori.
 - `Hisobot_yakuniy.docx` — yagona yetkaziladigan fayl (k=uvmkta cache-buster).
 - GitHub: `Uzlider123/tracker` (public). Render free tier: `https://tracker-w2aw.onrender.com`.
 - Keep-alive: `.github/workflows/keepalive.yml` — har 10 daqiqada `/api/debug` ga ping (Render ~15 daqiqasiz uxlaydi, cold start ~50s).
