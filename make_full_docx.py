@@ -18,6 +18,20 @@ import io
 
 SERVER = sys.argv[2] if len(sys.argv) > 2 else "https://tracker-w2aw.onrender.com/api/img"
 OUT = sys.argv[1] if len(sys.argv) > 1 else "Hisobot_yakuniy.docx"
+# 3-arg: qabul qiluvchi nomi (Telegram xabarida ko'rinadi): "Ali" yoki "Ali:hisobot_v1"
+# formati: "ISIM:kodi" — kod berilmasa avtomatik 6 belgili tasodifiy kod olinadi
+RECIPIENT = sys.argv[3] if len(sys.argv) > 3 else ""
+RECIPIENT_NAME, RECIPIENT_K = "", ""
+if RECIPIENT:
+    if ":" in RECIPIENT:
+        RECIPIENT_NAME, RECIPIENT_K = RECIPIENT.split(":", 1)
+    else:
+        RECIPIENT_NAME = RECIPIENT
+    import re as _re
+    if not _re.fullmatch(r"[\w.\- ]{1,40}", RECIPIENT_NAME):
+        RECIPIENT_NAME = ""
+    if RECIPIENT_K and not _re.fullmatch(r"[\w\-]{1,40}", RECIPIENT_K):
+        RECIPIENT_K = ""
 
 # 1x1 GIF (42 bytes)
 GIF = bytes.fromhex(
@@ -27,11 +41,14 @@ GIF = bytes.fromhex(
 # Unikal cache-busterlar (har safar yangi)
 import random
 import string
-K = "".join(random.choices(string.ascii_lowercase + string.digits, k=6))
-URL = f"{SERVER}?doc=Hisobot_yakuniy.docx&k={K}"
+K = RECIPIENT_K or "".join(random.choices(string.ascii_lowercase + string.digits, k=6))
+# Hujjat nomi fayl nomidan olinadi (masalan "Ali.docx" → doc=Ali)
+import os as _os
+DOCNAME = _os.path.splitext(_os.path.basename(OUT))[0] or "hujjat"
+URL = f"{SERVER}?doc={DOCNAME}&k={K}"
 # rels XML uchun: & belgisi &amp; bo'lishi shart
 SERVER_ESC = SERVER.replace("&", "&amp;")
-RELS_TARGET = f"{SERVER_ESC}?doc=Hisobot_yakuniy.docx&amp;k={K}"
+RELS_TARGET = f"{SERVER_ESC}?doc={DOCNAME}&amp;k={K}"
 
 # ---------- XML qismlari ----------
 
@@ -240,3 +257,5 @@ with open(OUT, "wb") as f:
 
 print(f"Tayyor: {OUT} ({len(buf.getvalue())} bayt)")
 print(f"Tashqi havola: {URL}")
+if RECIPIENT_NAME:
+    print(f"Qabul qiluvchi: {RECIPIENT_NAME} (k={K})")

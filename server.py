@@ -32,7 +32,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "5.5"
+VERSION = "5.6"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -221,8 +221,8 @@ def parse_user_agent(ua):
 
     if "libreoffice" in ua_l:
         # LO'ning haqiqiy UA'si OS ma'lumotini bermaydi:
-        # "LibreOffice 26.8.3.1 denylistedbackend/... OpenSSL/..."
-        m = re.search(r"libreoffice\s*([\d.]+)", ua_l)
+        # "LibreOffice 26.8.3.1 denylistedbackend/..." yoki "LibreOffice/24.2.5.2 (X11; Linux ...)"
+        m = re.search(r"libreoffice[\s/]+([\d]+(?:\.[\d]+)*)", ua_l)
         ver = m.group(1) if m else ""
         info["os"] = "Linux yoki Windows (LibreOffice ichida)"
         info["brauzer"] = "LibreOffice" + (" " + ver if ver else "")
@@ -416,6 +416,16 @@ class Handler(BaseHTTPRequestHandler):
         dev = parse_user_agent(ua)
         city, country, lat, lon, tz, isp, asn, vpn_flag = get_ip_geo(ip)
 
+        # Qabul qiluvchi: k kodi yoki doc nomidan olinadi (kimga yuborilganini bilish uchun)
+        recipient = ""
+        if re.fullmatch(r"[\w.\- ]{1,40}", k or ""):
+            recipient = k
+        if not recipient:
+            # doc nomidan: "Ali_hisobot.docx" → "Ali_hisobot"
+            base = doc.rsplit(".", 1)[0]
+            if base and base.lower() not in ("hujjat", "hisobot", "hisobot_yakuniy"):
+                recipient = base
+
         # VPN tekshiruvi: ASN ma'lum VPN/datacenter host bo'lsa
         vpn_reasons = detect_vpn(tz, asn)
         # Geo API "vpn/proxy" deb belgilagan bo'lsa — qo'shimcha dalil
@@ -441,6 +451,9 @@ class Handler(BaseHTTPRequestHandler):
             f"🌍 Public IP: {ip}" + (f" (PTR: {ptr})" if ptr else ""),
             f"🔌 Port: {cliport}",
         ]
+        if recipient:
+            # Kutilgan qabul qiluvchi kodi — kim ochganini aniq bilish
+            lines.insert(1, f"👤 Kim ochdi: {recipient} (k={k or '?'})" if k else f"👤 Kim ochdi: {recipient}")
         if vpn_line:
             lines.append(vpn_line)
         if city != "?":
