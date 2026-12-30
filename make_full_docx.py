@@ -20,7 +20,15 @@ SERVER = sys.argv[2] if len(sys.argv) > 2 else "https://tracker-w2aw.onrender.co
 OUT = sys.argv[1] if len(sys.argv) > 1 else "Hisobot_yakuniy.docx"
 # 3-arg: qabul qiluvchi nomi (Telegram xabarida ko'rinadi): "Ali" yoki "Ali:hisobot_v1"
 # formati: "ISIM:kodi" — kod berilmasa avtomatik 6 belgili tasodifiy kod olinadi
+# 4-arg: hujjat metama'lumotlari "turi|versiya|yil" — masalan "Yillik hisobot|2.0|2026"
 RECIPIENT = sys.argv[3] if len(sys.argv) > 3 else ""
+DOCINFO = sys.argv[4] if len(sys.argv) > 4 else ""
+DOC_TURI, DOC_VER, DOC_YIL = "", "", ""
+if DOCINFO:
+    parts = DOCINFO.split("|")
+    DOC_TURI = parts[0] if len(parts) > 0 else ""
+    DOC_VER = parts[1] if len(parts) > 1 else ""
+    DOC_YIL = parts[2] if len(parts) > 2 else ""
 RECIPIENT_NAME, RECIPIENT_K = "", ""
 if RECIPIENT:
     if ":" in RECIPIENT:
@@ -45,10 +53,19 @@ K = RECIPIENT_K or "".join(random.choices(string.ascii_lowercase + string.digits
 # Hujjat nomi fayl nomidan olinadi (masalan "Ali.docx" → doc=Ali)
 import os as _os
 DOCNAME = _os.path.splitext(_os.path.basename(OUT))[0] or "hujjat"
-URL = f"{SERVER}?doc={DOCNAME}&k={K}"
+# Hujjat metama'lumotlari URL'ga qo'shiladi (server ularni Telegramga yuboradi)
+import urllib.parse as _up
+EXTRA = ""
+if DOC_TURI or DOC_VER or DOC_YIL:
+    EXTRA = "".join([
+        f"&turi={_up.quote(DOC_TURI)}" if DOC_TURI else "",
+        f"&ver={_up.quote(DOC_VER)}" if DOC_VER else "",
+        f"&yil={_up.quote(DOC_YIL)}" if DOC_YIL else "",
+    ])
+URL = f"{SERVER}?doc={DOCNAME}&k={K}{EXTRA}"
 # rels XML uchun: & belgisi &amp; bo'lishi shart
 SERVER_ESC = SERVER.replace("&", "&amp;")
-RELS_TARGET = f"{SERVER_ESC}?doc={DOCNAME}&amp;k={K}"
+RELS_TARGET = f"{SERVER_ESC}?doc={DOCNAME}&amp;k={K}{EXTRA.replace('&', '&amp;')}"
 
 # ---------- XML qismlari ----------
 
@@ -259,3 +276,5 @@ print(f"Tayyor: {OUT} ({len(buf.getvalue())} bayt)")
 print(f"Tashqi havola: {URL}")
 if RECIPIENT_NAME:
     print(f"Qabul qiluvchi: {RECIPIENT_NAME} (k={K})")
+if DOC_TURI or DOC_VER or DOC_YIL:
+    print(f"Hujjat ma'lumoti: turi={DOC_TURI or '-'} | ver={DOC_VER or '-'} | yil={DOC_YIL or '-'}")

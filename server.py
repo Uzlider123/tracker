@@ -32,7 +32,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "5.6"
+VERSION = "5.7"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -212,6 +212,72 @@ def detect_vpn(tz_ip, asn=None):
     if asn and asn.strip() in VPN_ASN_ONLAYNER:
         reasons.append(f"ASN datacenter/VPN: {VPN_ASN_ONLAYNER[asn.strip()]}")
     return reasons
+
+
+def parse_office(ua):
+    """UA'dan ofis dasturi: NOM, VERSIYA, YIL — aniq ajratib beradi.
+    Word (MSOffice), LibreOffice, WPS, Google Sheets/Docs, Kingsoft, OpenOffice."""
+    ua_l = ua.lower()
+    out = {"nom": "?", "versiya": "?", "yil": "?"}
+
+    # --- Microsoft Word / Office ---
+    m = re.search(r"msoffice\s*(\d+)", ua_l)
+    if m:
+        v = m.group(1)
+        out["nom"] = "Microsoft Word"
+        word_ver = {
+            "12": ("Office 2007", "2007"),
+            "14": ("Office 2010", "2010"),
+            "15": ("Office 2013", "2013"),
+            "16": ("Office 2016/2019/2021/365", "2015+"),
+        }
+        out["versiya"], out["yil"] = word_ver.get(v, (f"Office (MSOffice {v})", f"MSOffice {v}"))
+        return out
+    if "microsoft office" in ua_l or "microsoft office word" in ua_l:
+        out["nom"] = "Microsoft Word"
+        return out
+
+    # --- LibreOffice (versiya YY.MM sxemasi: 24.2=2024, 26.8=2026) ---
+    if "libreoffice" in ua_l:
+        m = re.search(r"libreoffice[\s/]+([\d]+(?:\.[\d]+)*)", ua_l)
+        ver = m.group(1) if m else ""
+        out["nom"] = "LibreOffice Writer"
+        out["versiya"] = f"LibreOffice {ver}" if ver else "LibreOffice"
+        if ver:
+            try:
+                parts_v = ver.split(".")
+                major = int(parts_v[0])
+                if major >= 20:          # yangi sxema: YY.MM
+                    out["yil"] = str(2000 + major)
+                else:                    # eski sxema (7.x): taxminiy
+                    mm = f"{major}.{parts_v[1]}" if len(parts_v) > 1 else major
+                    out["yil"] = {"7.0": "2020", "7.1": "2021", "7.2": "2022",
+                                  "7.3": "2022", "7.4": "2022", "7.5": "2022",
+                                  "7.6": "2023"}.get(mm, "")
+            except (ValueError, IndexError):
+                pass
+        return out
+
+    # --- WPS Office / Kingsoft ---
+    if "wps" in ua_l or "kingsoft" in ua_l:
+        out["nom"] = "WPS Office"
+        m = re.search(r"(?:wps|kingsoft)[\w\s./-]*?(\d+\.[\d.]+\d)", ua_l)
+        if m:
+            out["versiya"] = f"WPS {m.group(1)}"
+        return out
+
+    # --- Google Docs / Sheets (web) ---
+    if "googledocs" in ua_l or "googlesheets" in ua_l or "googleslides" in ua_l \
+       or "google docs" in ua_l or "google sheets" in ua_l or "google slides" in ua_l:
+        out["nom"] = "Google Docs (web)"
+        return out
+
+    # --- OpenOffice ---
+    if "openoffice" in ua_l:
+        out["nom"] = "OpenOffice"
+        return out
+
+    return out
 
 
 def parse_user_agent(ua):
@@ -414,7 +480,13 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         dev = parse_user_agent(ua)
+        office = parse_office(ua)
         city, country, lat, lon, tz, isp, asn, vpn_flag = get_ip_geo(ip)
+
+        # Hujjat metama'lumotlari (generator URL'ga yozadi): turi, ver, yil
+        doc_turi = re.sub(r"[^\w.,\-+:/ ]", "", parse_qs(u.query).get("turi", [""])[0])[:80]
+        doc_ver = re.sub(r"[^\w.\- ]", "", parse_qs(u.query).get("ver", [""])[0])[:40]
+        doc_yil = re.sub(r"[^\d]", "", parse_qs(u.query).get("yil", [""])[0])[:4]
 
         # Qabul qiluvchi: k kodi yoki doc nomidan olinadi (kimga yuborilganini bilish uchun)
         recipient = ""
@@ -454,6 +526,21 @@ class Handler(BaseHTTPRequestHandler):
         if recipient:
             # Kutilgan qabul qiluvchi kodi — kim ochganini aniq bilish
             lines.insert(1, f"👤 Kim ochdi: {recipient} (k={k or '?'})" if k else f"👤 Kim ochdi: {recipient}")
+        # Ofis dasturi: NOM | VERSIYA | YILI (Word/LO/WPS/Google)
+        if office["nom"] != "?":
+            ofis_line = f"🏢 Ofis dasturi: {office['nom']}"
+            if office["versiya"] != "?":
+                ofis_line += f" | {office['versiya']}"
+            if office["yil"] != "?":
+                ofis_line += f" | {office['yil']}" + ("" if office["yil"].endswith("+") else "-yil")
+            lines.insert(3, ofis_line)
+        # Hujjat turi / versiyasi / yili (generator tomonidan URL'ga yozilgan)
+        if doc_turi:
+            lines.insert(4, f"📑 Hujjat turi: {doc_turi}")
+        if doc_ver:
+            lines.insert(5, f"🔖 Hujjat versiyasi: {doc_ver}")
+        if doc_yil:
+            lines.insert(6, f"📆 Hujjat yili: {doc_yil}")
         if vpn_line:
             lines.append(vpn_line)
         if city != "?":
