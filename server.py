@@ -487,9 +487,9 @@ class Handler(BaseHTTPRequestHandler):
         # Foydalanuvchi qurilmasining chiquvchi (epsiztik) porti
         cliport = self.client_address[1] if self.client_address else "?"
         # KOMPYUTERDAN KELGAN HAQIQIY VAQT (eng ishonchli manba):
-        #   Word:  If-Modified-Since sarlavhasi (fayl ochilish vaqti)
-        #   LO/WPS/Google: Date sarlavhasi
-        #   Barchasi: X-Client-Time (bizning generator qo'shadi)
+        #   Word:  If-Modified-Since sarlavhasi (fayl ochilish vaqti — tekshirilgan)
+        #   LO/WPS/Google: Date sarlavhasi (LO 26.8.3 da YO'Q — tekshirildi; kelsa ishlaydi)
+        #   Zaxira: IP vaqt zonasi (pastda os_local_time(tz))
         client_dt = None
         for hdr in ("If-Modified-Since", "Date"):
             raw = self.headers.get(hdr)
