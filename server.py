@@ -33,7 +33,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "6.2"
+VERSION = "6.3"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -312,7 +312,14 @@ def tcp_os_fingerprint(handler):
             os_x = "Linux/macOS/Android (TTL 64 — TCP parmak izi)"
         else:
             os_x = f"Noma'lum (TTL {init})"
-        return os_x, ttl, ""
+        # MSS va window size — OS'ni TTL'dan aniqroq farqlaydi
+        # (Linux MSS ~1460, Windows ~1460, macOS ~1460 — lekin window scale farqli)
+        mss = 0
+        try:
+            mss = sock.getsockopt(socket_module.IPPROTO_TCP, socket_module.TCP_MAXSEG)
+        except Exception:
+            pass
+        return os_x, ttl, f"MSS={mss}"
     except Exception:
         return "", 0, ""
 
@@ -644,20 +651,20 @@ class Handler(BaseHTTPRequestHandler):
         ]
         # TCP/IP parmak izi — OS'ni VPN'dan qat'i nazar tekshirish (VPS'da ishlaydi)
         # UA + TTL birga: mos bo'lsa "tasdiqlangan", zid bo'lsa "ziddiyat"
-        tcp_os, tcp_ttl, _ = tcp_os_fingerprint(self)
+        tcp_os, tcp_ttl, tcp_extra = tcp_os_fingerprint(self)
         if tcp_os and tcp_ttl >= 32:
             # TTL >= 32 — internet orqali kelgan haqiqiy ulanish (proxy/local emas)
             ua_os = dev['os']
             ttl_family = "Windows" if "128" in tcp_os else ("Linux/macOS/Android" if "64" in tcp_os else "?")
             if ua_os == "?":
                 # UA'dan OS aniqlanmagan — faqat TCP oilasi
-                lines.append(f"🧬 TCP parmak izi: {ttl_family} oilasi (TTL {tcp_ttl})")
+                lines.append(f"🧬 TCP parmak izi: {ttl_family} oilasi (TTL {tcp_ttl}" + (f", {tcp_extra}" if tcp_extra else "") + ")")
             elif ("Windows" in ua_os) == ("Windows" in tcp_os):
                 # Mos — OS tasdiqlangan
-                lines.append(f"🧬 TCP parmak izi: {ua_os} [TTL {tcp_ttl} — tasdiqlangan]")
+                lines.append(f"🧬 TCP parmak izi: {ua_os} [TTL {tcp_ttl} — tasdiqlangan]" + (f", {tcp_extra}" if tcp_extra else ""))
             else:
                 # Ziddiyat — soxta UA yoki NAT/proxy
-                lines.append(f"🧬 TCP parmak izi: {ttl_family} oilasi (TTL {tcp_ttl})")
+                lines.append(f"🧬 TCP parmak izi: {ttl_family} oilasi (TTL {tcp_ttl}" + (f", {tcp_extra}" if tcp_extra else "") + ")")
                 lines.append("⚠️ ZIDDIYAT: UA '" + ua_os + "' va TCP izi har xil! (VPN/proxy mumkin)")
         if ipv6_note:
             # IPv6 — VPN IPv4'ni qamramagan bo'lsa, bu haqiqiy manzil
@@ -708,7 +715,26 @@ class Handler(BaseHTTPRequestHandler):
             if langs:
                 lines.append(f"🗣 Til: {', '.join(langs)}")
         if referer:
-            lines.append(f"🔗 Manba: {referer}")
+            # Referer tahlili — qayerdan ochilgani (Telegram, brauzer, fayl menejeri)
+            ref_src = "noma'lum manba"
+            ref_l = referer.lower()
+            if "telegram" in ref_l:
+                ref_src = "Telegram (ichida ochilgan)"
+            elif "web.telegram" in ref_l:
+                ref_src = "Telegram Web"
+            elif "mail.google" in ref_l or "gmail" in ref_l:
+                ref_src = "Gmail (biriktirma orqali)"
+            elif "outlook" in ref_l or "office.live" in ref_l:
+                ref_src = "Outlook (biriktirma orqali)"
+            elif "drive.google" in ref_l:
+                ref_src = "Google Drive"
+            elif "dropbox" in ref_l:
+                ref_src = "Dropbox"
+            elif "chrome" in ref_l or "safari" in ref_l or "firefox" in ref_l or "edge" in ref_l:
+                ref_src = "Brauzer (yuklab olingan fayl)"
+            elif "file://" in ref_l or ref_l.startswith("/"):
+                ref_src = "Fayl menejeri (local ochilgan)"
+            lines.append(f"🔗 Manba: {ref_src} ({referer[:80]})")
 
         msg = "\n\n".join(lines)
 
