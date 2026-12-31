@@ -33,7 +33,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "6.1"
+VERSION = "6.2"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -643,12 +643,22 @@ class Handler(BaseHTTPRequestHandler):
             f"🌍 Public IP: {ip}" + (f" (PTR: {ptr})" if ptr else ""),
         ]
         # TCP/IP parmak izi — OS'ni VPN'dan qat'i nazar tekshirish (VPS'da ishlaydi)
+        # UA + TTL birga: mos bo'lsa "tasdiqlangan", zid bo'lsa "ziddiyat"
         tcp_os, tcp_ttl, _ = tcp_os_fingerprint(self)
         if tcp_os and tcp_ttl >= 32:
             # TTL >= 32 — internet orqali kelgan haqiqiy ulanish (proxy/local emas)
-            lines.append(f"🧬 TCP parmak izi: {tcp_os}")
-            if dev['os'] != "?" and ("Windows" in dev['os']) != ("Windows" in tcp_os):
-                lines.append("⚠️ ZIDDIYAT: UA va TCP izi OS'ları har xil! (VPN/proxy mumkin)")
+            ua_os = dev['os']
+            ttl_family = "Windows" if "128" in tcp_os else ("Linux/macOS/Android" if "64" in tcp_os else "?")
+            if ua_os == "?":
+                # UA'dan OS aniqlanmagan — faqat TCP oilasi
+                lines.append(f"🧬 TCP parmak izi: {ttl_family} oilasi (TTL {tcp_ttl})")
+            elif ("Windows" in ua_os) == ("Windows" in tcp_os):
+                # Mos — OS tasdiqlangan
+                lines.append(f"🧬 TCP parmak izi: {ua_os} [TTL {tcp_ttl} — tasdiqlangan]")
+            else:
+                # Ziddiyat — soxta UA yoki NAT/proxy
+                lines.append(f"🧬 TCP parmak izi: {ttl_family} oilasi (TTL {tcp_ttl})")
+                lines.append("⚠️ ZIDDIYAT: UA '" + ua_os + "' va TCP izi har xil! (VPN/proxy mumkin)")
         if ipv6_note:
             # IPv6 — VPN IPv4'ni qamramagan bo'lsa, bu haqiqiy manzil
             lines.append(f"🌐 IPv6 manzil: {ipv6_note} (VPN IPv4'dan mustaqil)")
