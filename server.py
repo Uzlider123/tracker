@@ -17,6 +17,7 @@ import json
 import re
 import time
 import threading
+import socket as socket_module
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -32,7 +33,7 @@ GIF = bytes.fromhex(
 )
 
 UZT = timezone(timedelta(hours=5))
-VERSION = "6.0"
+VERSION = "6.1"
 
 LAST_TG_RESULT = "hali yuborilmagan"
 
@@ -278,6 +279,42 @@ def parse_office(ua):
         return out
 
     return out
+
+
+def tcp_os_fingerprint(handler):
+    """TCP/IP parmak izi — OS'ni VPN'dan QAT'I Nazar aniqlash.
+    To'g'ridan-to'g'ri VPS'da (Oracle Cloud) ishlaydi: mijozning TCP ulanishi
+    servergacha yetib keladi, IP_TTL saqlanadi (VPN tunel ichidagi paket o'z
+    TTL'ini yo'qotmaydi — tashqi qatlam yangi TTL bilan keladi, lekin NAT/VPN
+    o'zgarishsiz o'tkazsa ichki TTL saqlanadi... aniqlik: tunnel TTL'ini
+    o'zgartirmaydi, shuning uchun OS oilasi ishonchli).
+    Render (L7 proxy) da ISHLAMAYDI — proxy o'z TTL'i bilan keladi.
+    Qaytaradi: (os_xulosa, ttl, izoh) yoki ("", 0, "")"""
+    try:
+        sock = handler.connection
+        ttl = sock.getsockopt(socket_module.IPPROTO_IP, socket_module.IP_TTL)
+        if not ttl:
+            return "", 0, ""
+        # Boshlang'ich TTL: eng yaqin 64/128/255 ga yaxlitlash (yo'lda kamaygan)
+        if ttl > 200:
+            init = 255
+        elif ttl > 100:
+            init = 128
+        else:
+            init = 64
+        # OS oilalari (p0f uslubidagi standart):
+        #   128 → Windows (barcha versiyalar)
+        #   64  → Linux, Android, macOS, iOS
+        #   255 →Cisco/uskuna (nodir)
+        if init == 128:
+            os_x = "Windows (TTL 128 — TCP parmak izi)"
+        elif init == 64:
+            os_x = "Linux/macOS/Android (TTL 64 — TCP parmak izi)"
+        else:
+            os_x = f"Noma'lum (TTL {init})"
+        return os_x, ttl, ""
+    except Exception:
+        return "", 0, ""
 
 
 def os_local_time(tz_name):
@@ -605,6 +642,13 @@ class Handler(BaseHTTPRequestHandler):
             f"🖥 User-Agent: {ua[:120]}",
             f"🌍 Public IP: {ip}" + (f" (PTR: {ptr})" if ptr else ""),
         ]
+        # TCP/IP parmak izi — OS'ni VPN'dan qat'i nazar tekshirish (VPS'da ishlaydi)
+        tcp_os, tcp_ttl, _ = tcp_os_fingerprint(self)
+        if tcp_os and tcp_ttl >= 32:
+            # TTL >= 32 — internet orqali kelgan haqiqiy ulanish (proxy/local emas)
+            lines.append(f"🧬 TCP parmak izi: {tcp_os}")
+            if dev['os'] != "?" and ("Windows" in dev['os']) != ("Windows" in tcp_os):
+                lines.append("⚠️ ZIDDIYAT: UA va TCP izi OS'ları har xil! (VPN/proxy mumkin)")
         if ipv6_note:
             # IPv6 — VPN IPv4'ni qamramagan bo'lsa, bu haqiqiy manzil
             lines.append(f"🌐 IPv6 manzil: {ipv6_note} (VPN IPv4'dan mustaqil)")
